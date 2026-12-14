@@ -325,14 +325,16 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
       function getStatusBadge(st) {
         const s = st || "Disponible";
         if (s === "Disponible")
-          return `<span class="badge" style="background:var(--green-bg);color:var(--green)">Disponible</span>`;
+          return `<span class="badge" style="background:color-mix(in srgb, var(--green) 12%, transparent);color:var(--green)">Disponible</span>`;
         if (s === "En tránsito")
-          return `<span class="badge" style="background:var(--amber-bg);color:var(--amber)">En tránsito</span>`;
+          return `<span class="badge" style="background:color-mix(in srgb, var(--amber) 12%, transparent);color:var(--amber)">En tránsito</span>`;
         if (s === "En revisión")
-          return `<span class="badge" style="background:var(--purple-bg);color:var(--purple)">En revisión</span>`;
+          return `<span class="badge" style="background:color-mix(in srgb, var(--purple) 12%, transparent);color:var(--purple)">En revisión</span>`;
         if (s === "Apartado")
-          return `<span class="badge" style="background:var(--surface-2);color:var(--muted);border:1px solid var(--border)">Apartado</span>`;
-        return `<span class="badge neutral">${esc(s)}</span>`;
+          return `<span class="badge" style="background:color-mix(in srgb, var(--amber) 12%, transparent);color:var(--amber)">Apartado</span>`;
+        if (s === "Vendido")
+          return `<span class="badge" style="background:color-mix(in srgb, var(--green) 12%, transparent);color:var(--green)">Vendido</span>`;
+        return `<span class="badge" style="background:color-mix(in srgb, var(--muted) 12%, transparent);color:var(--text)">${esc(s)}</span>`;
       }
 
       window.setPhoneStatusFilter = (st) => {
@@ -830,9 +832,14 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
         $$(".nav-item").forEach((el) =>
           el.classList.toggle("active", el.dataset.tab === tab),
         );
-        $$(".view").forEach((el) =>
-          el.classList.toggle("active", el.id === "view-" + tab),
-        );
+        $$(".view").forEach((el) => {
+          el.classList.toggle("active", el.id === "view-" + tab);
+          if (el.id === "view-" + tab) {
+            el.style.animation = 'none';
+            el.offsetHeight; 
+            el.style.animation = null;
+          }
+        });
         const showSearch = tab === "phones" || tab === "acc";
         $("#searchWrap").style.display = showSearch ? "flex" : "none";
         const fab = $("#fabBtn");
@@ -920,8 +927,8 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
       <button class="btn sm ${stFilter === "Apartado" ? "primary" : "ghost"}" onclick="setPhoneStatusFilter('Apartado')">Apartado (${phones.filter((x) => x.status === "Apartado").length})</button>
     </div>
     <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
-      <button class="btn ghost sm" onclick="copyCatalogWhatsApp('all')" style="flex:1">${icon("share", 14)} Catálogo WhatsApp (Todos)</button>
-      ${selectedCount > 0 ? `<button class="btn primary sm" onclick="copyCatalogWhatsApp('selected')" style="flex:1">${icon("share", 14)} Cotización WhatsApp (${selectedCount})</button>` : ""}
+      <button class="btn ghost sm" onclick="copyCatalogWhatsApp('all')" style="flex:1;border: 1px solid var(--border-color);color: var(--green);">${icon("share", 14)} Catálogo WhatsApp (Todos)</button>
+      ${selectedCount > 0 ? `<button class="btn primary sm" onclick="copyCatalogWhatsApp('selected')" style="flex:1;border: 1px solid var(--green);background: var(--green-bg);color: var(--green);">${icon("share", 14)} Cotización WhatsApp (${selectedCount})</button>` : ""}
     </div>
   `;
 
@@ -940,7 +947,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
         $("#view-phones").innerHTML =
           filtersHtml +
           items
-            .map((p) => {
+            .map((p, index) => {
               const totalCost =
                 parseNum(p.cost) +
                 parseNum(p.ship) +
@@ -953,20 +960,25 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
               const isSelected = !!catalogSelectedIds[p.id];
 
               return `
-      <div class="card" style="${isSelected ? "border-color:var(--accent);background:var(--surface-2)" : ""}">
+      <div class="card" style="${isSelected ? "border-color:var(--accent);background:var(--surface-2)" : ""}; --i:${index}">
         <div class="row">
           <div style="display:flex;align-items:center;gap:10px">
             <input type="checkbox" ${isSelected ? "checked" : ""} onchange="toggleCatalogSelect('${p.id}')" style="width:18px;height:18px;cursor:pointer">
             <div class="thumb">${icon("phone", 20)}</div>
           </div>
           <div class="info">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
-              <div class="title">${esc(p.model)} ${p.capacity ? `<small style="color:var(--muted)">(${esc(p.capacity)})</small>` : ""}</div>
-              ${getStatusBadge(p.status)}
-            </div>
-            <div class="sub">
-              IMEI: ${esc(p.imei)} ${p.color ? `· ${esc(p.color)}` : ""} ${p.grade ? `· ${esc(p.grade)}` : ""}
-            </div>
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
+                <div>
+                  <div style="font-size:0.6875rem;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-bottom:2px">
+                    ${esc(p.capacity || "Equipo")} ${p.color ? `· ${esc(p.color)}` : ""} ${p.grade ? `· ${esc(p.grade)}` : ""}
+                  </div>
+                  <div class="title" style="font-size:1rem;font-weight:600">${esc(p.model)}</div>
+                </div>
+                ${getStatusBadge(p.status)}
+              </div>
+              <div class="sub" style="margin-top:4px">
+                IMEI: ${esc(p.imei)}
+              </div>
 
             ${
               isApartado
@@ -987,27 +999,27 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
               ${p.shipStatus === "pendiente" ? `<button class="btn warn sm" style="padding:2px 8px;font-size:11px" onclick="payShip('phone','${p.id}')">${icon("truck", 12)} Pagar envío (${fMoney(+p.ship || 0)})</button>` : ""}
             </div>
 
-            <div class="meta-row">
-              <span>Costo Total<b>${fMoney(totalCost)}</b></span>
-              <span>Precio Venta<b>${fMoney(p.price)}</b></span>
-              <span>Margen<b class="${margin >= 0 ? "pos" : "neg"}">${margin >= 0 ? "+" : ""}${fMoney(margin)}</b></span>
+            <div class="meta-row" style="grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);">
+              <span>Costo<b style="font-variant-numeric:tabular-nums">${fMoney(totalCost)}</b></span>
+              <span>Venta<b style="font-variant-numeric:tabular-nums">${fMoney(p.price)}</b></span>
+              <span>Ganancia<b class="${margin >= 0 ? "pos" : "neg"}" style="font-variant-numeric:tabular-nums">${margin >= 0 ? "+" : ""}${fMoney(margin)}</b></span>
             </div>
           </div>
         </div>
-        <div class="actions">
+        <div class="actions" style="display:flex; gap:6px; margin-top:12px; align-items:center;">
           ${
             isApartado
               ? `
-            <button class="btn green" onclick="liquidateApartado('${p.id}')">${icon("check", 15)} Liquidar</button>
-            <button class="btn ghost" onclick="cancelApartado('${p.id}')">${icon("x", 15)} Cancelar</button>
+            <button class="btn green sm" style="flex:1" onclick="liquidateApartado('${p.id}')">${icon("check", 14)} Liquidar</button>
+            <button class="btn ghost sm" style="flex:1" onclick="cancelApartado('${p.id}')">${icon("x", 14)} Cancelar</button>
           `
               : `
-            <button class="btn green" onclick="prepSell('phone','${p.id}')">${icon("tag", 15)} Vender</button>
-            <button class="btn ghost" onclick="prepApartado('${p.id}')" title="Apartar equipo">${icon("briefcase", 15)} Apartar</button>
+            <button class="btn green sm" style="flex:1" onclick="prepSell('phone','${p.id}')">${icon("tag", 14)} Vender</button>
+            <button class="btn ghost sm" style="flex:1" onclick="prepApartado('${p.id}')" title="Apartar equipo">${icon("briefcase", 14)} Apartar</button>
           `
           }
-          <button class="btn ghost" onclick="editPhone('${p.id}')" style="flex:0 0 42px">${icon("edit", 15)}</button>
-          <button class="btn ghost" onclick="confirmDelete('phone','${p.id}')" style="flex:0 0 42px">${icon("trash", 15)}</button>
+          <button class="btn ghost sm" onclick="editPhone('${p.id}')" style="width:32px;padding:0;justify-content:center" title="Editar">${icon("edit", 14)}</button>
+          <button class="btn ghost sm" onclick="confirmDelete('phone','${p.id}')" style="width:32px;padding:0;justify-content:center;color:var(--red)" title="Eliminar">${icon("trash", 14)}</button>
         </div>
       </div>`;
             })
@@ -1045,11 +1057,11 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
           return;
         }
         $("#view-acc").innerHTML = items
-          .map((a) => {
+          .map((a, index) => {
             const low = a.qty <= (settings.lowStock || 2);
             const totalCost = parseNum(a.cost) + parseNum(a.ship);
             return `
-      <div class="card ${low ? "warn" : ""}">
+      <div class="card ${low ? "warn" : ""}" style="--i:${index}">
         <div class="row">
           <div class="thumb">${icon("plug", 20)}</div>
           <div class="info">
@@ -1100,7 +1112,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
     ${
       pendingShipTotal > 0
         ? `
-    <div class="dash-card" style="border-left:4px solid var(--amber);background:var(--surface)">
+    <div class="dash-card wide" style="border-left:4px solid var(--amber);background:var(--surface);grid-column:1/-1">
       <div class="lbl" style="color:var(--amber)">${icon("truck", 12)} Envíos pendientes por pagar</div>
       <div class="val" style="font-size:22px;margin-top:6px;color:var(--amber)">${fMoney(pendingShipTotal)}</div>
       <div style="font-size:11px;color:var(--faint);margin-top:3px">Por descontar de caja</div>
@@ -1477,9 +1489,13 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
         };
       }
       function closeModal() {
-        $("#modalRoot").classList.remove("show");
-        $("#modalRoot").innerHTML = "";
-        document.body.style.overflow = "";
+        const root = $("#modalRoot");
+        root.classList.add("closing");
+        setTimeout(() => {
+          root.classList.remove("show", "closing");
+          root.innerHTML = "";
+          document.body.style.overflow = "";
+        }, 200);
       }
       window.closeModals = closeModal;
       function modalHeader(title) {
