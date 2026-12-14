@@ -177,7 +177,9 @@ textarea {
 }
 
 #loginScreen {
-  display: flex;
+  display: flex !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   align-items: center;
   justify-content: center;
   min-height: 100dvh;
@@ -185,6 +187,10 @@ textarea {
   background: var(--bg);
 }
 .login-box {
+  opacity: 1 !important;
+  display: block !important;
+  z-index: 10;
+  position: relative;
   width: 100%;
   max-width: 380px;
   background: var(--surface);
@@ -1133,20 +1139,24 @@ main {
   position: fixed;
   inset: 0;
   z-index: 100;
-  display: none;
+  display: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   align-items: center;
   justify-content: center;
   background: rgba(0, 0, 0, 0.4);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   animation: fade 0.2s ease;
   padding: 16px;
   overflow-y: auto;
 }
 .modal.show {
-  display: flex;
+  display: flex !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
 }
 .modal-content {
+  opacity: 1;
+  z-index: 101;
   max-width: 520px;
   width: 100%;
   max-height: 85dvh;
