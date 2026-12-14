@@ -722,14 +722,18 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
       onAuthStateChanged(auth, async (user) => {
         if (user) {
           userUID = user.uid;
-          $("#loginScreen").style.display = "none";
+          $("#loginScreen").style.display = "none !important";
           $("#mainApp").style.display = "block";
+          $("#fabBtn").style.display = "flex";
+          document.querySelector(".bottom-nav").style.display = "grid";
           await loadData();
           bootUI();
         } else {
           userUID = null;
-          $("#mainApp").style.display = "none";
-          $("#loginScreen").style.display = "flex";
+          $("#mainApp").style.display = "none !important";
+          $("#fabBtn").style.display = "none !important";
+          document.querySelector(".bottom-nav").style.display = "none !important";
+          $("#loginScreen").style.display = "flex !important";
         }
       });
       window.login = () => {
