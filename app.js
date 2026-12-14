@@ -722,27 +722,58 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
       onAuthStateChanged(auth, async (user) => {
         if (user) {
           userUID = user.uid;
-          $("#loginScreen").style.display = "none !important";
-          $("#mainApp").style.display = "block";
-          $("#fabBtn").style.display = "flex";
-          document.querySelector(".bottom-nav").style.display = "grid";
+          $("#loginScreen").style.display = "";
+          $("#loginScreen").classList.add("hidden");
+          $("#mainApp").style.display = "";
+          $("#mainApp").classList.remove("hidden");
+          $("#fabBtn").style.display = "";
+          $("#fabBtn").classList.remove("hidden");
+          const bottomNav = document.querySelector(".bottom-nav");
+          if (bottomNav) {
+            bottomNav.style.display = "";
+            bottomNav.classList.remove("hidden");
+          }
           await loadData();
           bootUI();
+          switchTab("phones");
         } else {
           userUID = null;
-          $("#mainApp").style.display = "none !important";
-          $("#fabBtn").style.display = "none !important";
-          document.querySelector(".bottom-nav").style.display = "none !important";
-          $("#loginScreen").style.display = "flex !important";
+          $("#mainApp").style.display = "";
+          $("#mainApp").classList.add("hidden");
+          $("#fabBtn").style.display = "";
+          $("#fabBtn").classList.add("hidden");
+          const bottomNav = document.querySelector(".bottom-nav");
+          if (bottomNav) {
+            bottomNav.style.display = "";
+            bottomNav.classList.add("hidden");
+          }
+          $("#loginScreen").style.display = "";
+          $("#loginScreen").classList.remove("hidden");
         }
       });
-      window.login = () => {
-        $("#loginError").classList.remove("show");
-        signInWithEmailAndPassword(
-          auth,
-          $("#emailInput").value.trim(),
-          $("#passwordInput").value,
-        ).catch(() => $("#loginError").classList.add("show"));
+      window.login = async (e) => {
+        if (e) e.preventDefault();
+        const btn = $("#loginBtn");
+        const errorEl = $("#loginError");
+        errorEl.classList.remove("show");
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = "Entrando...";
+        }
+        try {
+          await signInWithEmailAndPassword(
+            auth,
+            $("#emailInput").value.trim(),
+            $("#passwordInput").value,
+          );
+        } catch (err) {
+          errorEl.classList.add("show");
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = "Entrar";
+          }
+        }
       };
       window.logout = () => signOut(auth);
       window.resetPassword = () => {

@@ -23,7 +23,7 @@
   </head>
   <body>
     <div id="loginScreen">
-      <div class="login-box">
+      <form class="login-box" id="loginForm" onsubmit="login(event)">
         <div class="logo-N logo-lg" id="loginLogo"></div>
         <h1>Mi Negocio Pro</h1>
         <p class="sub">Inicia sesión para gestionar tu inventario</p>
@@ -35,6 +35,7 @@
             class="input"
             placeholder="tu@correo.com"
             autocomplete="email"
+            required
           />
         </div>
         <div class="field">
@@ -45,11 +46,13 @@
             class="input"
             placeholder="••••••••"
             autocomplete="current-password"
+            required
           />
         </div>
         <button
+          type="submit"
+          id="loginBtn"
           class="btn primary block"
-          onclick="login()"
           style="margin-top: 6px"
         >
           Entrar
@@ -62,7 +65,7 @@
             >¿Olvidaste tu contraseña?</span
           >
         </p>
-      </div>
+      </form>
     </div>
 
     <div
