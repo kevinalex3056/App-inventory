@@ -1,13 +1,13 @@
 {
-  "name": "Nexo Store Pro v3.0",
-  "short_name": "Nexo Store",
+  "name": "Nexus Store Pro",
+  "short_name": "Nexus Store",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#000000",
-  "theme_color": "#000000",
+  "background_color": "#0B0D10",
+  "theme_color": "#0B0D10",
   "icons": [
     {
-      "src": "data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 512 512%22><rect width=%22512%22 height=%22512%22 rx=%22128%22 fill=%22%230071E3%22/><text x=%2250%25%22 y=%2255%25%22 font-size=%22280%22 dominant-baseline=%22middle%22 text-anchor=%22middle%22 fill=%22%23ffffff%22>N</text></svg>",
+      "src": "data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 512 512%22><rect width=%22512%22 height=%22512%22 rx=%22128%22 fill=%22%233b82f6%22/><text x=%2250%25%22 y=%2255%25%22 font-size=%22280%22 dominant-baseline=%22middle%22 text-anchor=%22middle%22 fill=%22%23ffffff%22>N</text></svg>",
       "sizes": "512x512",
       "type": "image/svg+xml",
       "purpose": "any maskable"

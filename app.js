@@ -26,6 +26,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
       const db = getFirestore(app);
 
       const ICONS = {
+        file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
         box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.29 7 12 12 20.71 7"/><line x1="12" y1="22" x2="12" y2="12"/>',
         phone:
           '<rect x="5" y="2" width="14" height="20" rx="3"/><line x1="10" y1="18" x2="14" y2="18"/>',
@@ -418,7 +419,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
         sym + parseNum(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
       const fNum = (n) =>
         parseNum(n).toLocaleString("en-US", { maximumFractionDigits: 4 });
-      const esc = (s) =>
+      const escapeHTML = (s) =>
         String(s ?? "").replace(
           /[&<>"']/g,
           (c) =>
@@ -430,12 +431,20 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
               "'": "&#39;",
             })[c],
         );
+      const esc = escapeHTML;
       const fmtDate = (d) =>
         new Date(d).toLocaleDateString("es", {
           day: "2-digit",
           month: "short",
           year: "numeric",
         });
+
+      const getInventoryAge = (dateStr) => {
+        const d = new Date(dateStr);
+        if (isNaN(d.getTime())) return null;
+        const diff = Date.now() - d.getTime();
+        return Math.floor(diff / (1000 * 60 * 60 * 24));
+      };
 
       function fmtPhone(p) {
         if (!p) return "";
@@ -480,18 +489,17 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
 
       async function syncExchangeRates() {
         try {
-          const res = await fetch("https://ve.dolarapi.com/v1/dolares");
-          const data = await res.json();
-          if (Array.isArray(data)) {
-            const bcv = data.find(
-              (d) => d.entidad === "BCV" || d.fuente === "bcv",
-            );
-            const p2p = data.find(
-              (d) =>
-                d.entidad === "Paralelo" ||
-                d.fuente === "enparalelovzla" ||
-                d.fuente === "paralelo",
-            );
+          const [resVe, resEr] = await Promise.all([
+            fetch("https://ve.dolarapi.com/v1/dolares", { signal: AbortSignal.timeout(5000) }),
+            fetch("https://open.er-api.com/v6/latest/USD", { signal: AbortSignal.timeout(5000) })
+          ]);
+
+          const dataVe = await resVe.json();
+          const dataEr = await resEr.json();
+
+          if (Array.isArray(dataVe)) {
+            const bcv = dataVe.find(d => d.entidad === "BCV" || d.fuente === "bcv");
+            const p2p = dataVe.find(d => d.entidad === "Paralelo" || d.fuente === "enparalelovzla" || d.fuente === "paralelo");
 
             if (bcv && bcv.promedio) {
               wallet.rateBcv = bcv.promedio;
@@ -501,27 +509,37 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
               wallet.rateP2P = p2p.promedio;
               wallet.rateParalelo = p2p.promedio;
               localStorage.setItem("rateP2P", p2p.promedio);
-              localStorage.setItem("rateParalelo", p2p.promedio);
             }
-
-            console.log("Tasas sincronizadas:", {
-              bcv: wallet.rateBcv,
-              p2p: wallet.rateP2P,
-              paralelo: wallet.rateParalelo,
-            });
-            await saveAll();
-            if (typeof renderWallet === "function") renderWallet();
           }
+
+          if (dataEr && dataEr.rates && dataEr.rates.COP) {
+            wallet.rate = dataEr.rates.COP;
+            localStorage.setItem("rateCop", dataEr.rates.COP);
+          }
+
+          wallet.lastRateUpdate = new Date().toISOString();
+          localStorage.setItem("lastRateUpdate", wallet.lastRateUpdate);
+
+          console.log("Tasas sincronizadas:", {
+            bcv: wallet.rateBcv,
+            p2p: wallet.rateP2P,
+            cop: wallet.rate,
+            date: wallet.lastRateUpdate
+          });
+
+          await saveAll();
+          if (typeof renderWallet === "function") renderWallet();
         } catch (e) {
-          console.warn(
-            "Sin conexión a internet. Usando respaldo de localStorage para tasas.",
-          );
+          console.warn("Sin conexión o timeout. Usando respaldo de localStorage.");
           const cachedBcv = localStorage.getItem("rateBcv");
           const cachedP2p = localStorage.getItem("rateP2P");
-          const cachedParalelo = localStorage.getItem("rateParalelo");
-          if (cachedBcv) wallet.rateBcv = +cachedBcv;
-          if (cachedP2p) wallet.rateP2P = +cachedP2p;
-          if (cachedParalelo) wallet.rateParalelo = +cachedParalelo;
+          const cachedCop = localStorage.getItem("rateCop");
+          const cachedDate = localStorage.getItem("lastRateUpdate");
+
+          if (cachedBcv) wallet.rateBcv = parseNum(cachedBcv);
+          if (cachedP2p) wallet.rateP2P = parseNum(cachedP2p);
+          if (cachedCop) wallet.rate = parseNum(cachedCop);
+          wallet.lastRateUpdate = cachedDate;
         }
       }
 
@@ -943,11 +961,13 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
             parseNum(p.cost) + parseNum(p.ship) + parseNum(p.extraCost || 0);
           price += parseNum(p.price);
         });
+        const totalMargin = price - cost;
+        const totalRoi = cost > 0 ? ((totalMargin / cost) * 100).toFixed(1) : 0;
 
         $("#dashGrid").innerHTML = `
     <div class="dash-card"><div class="lbl">${icon("box", 11)} Inversión</div><div class="val">${fMoney(cost)}</div></div>
     <div class="dash-card"><div class="lbl">${icon("chart", 11)} Proyectado</div><div class="val acc">${fMoney(price)}</div></div>
-    <div class="dash-card"><div class="lbl">${icon("percentage", 11)} Ganancia</div><div class="val pos">+${fMoney(price - cost)}</div></div>`;
+    <div class="dash-card"><div class="lbl">${icon("percentage", 11)} Ganancia</div><div class="val pos">+${fMoney(totalMargin)} · ${totalRoi}%</div></div>`;
 
         const selectedCount = Object.keys(catalogSelectedIds).filter(
           (k) => catalogSelectedIds[k],
@@ -981,66 +1001,74 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
         }
         $("#view-phones").innerHTML =
           filtersHtml +
-          items
-            .map((p, index) => {
-              const totalCost =
-                parseNum(p.cost) +
-                parseNum(p.ship) +
-                parseNum(p.extraCost || 0);
-              const margin = parseNum(p.price) - totalCost;
-              const lowBat = (+p.bat || 100) < 80;
-              const isApartado = p.status === "Apartado";
-              const abono = parseNum(p.apartadoAbono || 0);
-              const saldoRestante = Math.max(0, parseNum(p.price) - abono);
-              const isSelected = !!catalogSelectedIds[p.id];
+           items
+             .map((p, index) => {
+               const costBase = parseNum(p.cost);
+               const costShip = parseNum(p.ship);
+               const costExtra = parseNum(p.extraCost || 0);
+               const totalCost = costBase + costShip + costExtra;
+               const margin = parseNum(p.price) - totalCost;
+               const roi = totalCost > 0 ? ((margin / totalCost) * 100).toFixed(1) : 0;
+               const lowBat = (+p.bat || 100) < 80;
+               const isApartado = p.status === "Apartado";
+               const abono = parseNum(p.apartadoAbono || 0);
+               const saldoRestante = Math.max(0, parseNum(p.price) - abono);
+               const isSelected = !!catalogSelectedIds[p.id];
+               const ageDays = getInventoryAge(p.date);
+               const ageBadge = ageDays !== null ? `<span class="badge age${ageDays > 25 ? " slow" : ""}">${ageDays}d</span>` : "";
+                 const extraStr = costExtra > 0 ? ` + ${fMoney(costExtra)}` : "";
+                 const costBreakdown = costShip > 0 || costExtra > 0
+                   ? `<span class="cost-breakdown" style="font-size:11px;color:var(--muted);margin-left:0;text-align:left;display:block;">${fMoney(costBase)} + ${fMoney(costShip)}${extraStr} ENVÍO</span>`
+                   : "";
 
-              return `
-      <div class="card" style="${isSelected ? "border-color:var(--accent);background:var(--surface-2)" : ""}; --i:${index}">
-        <div class="row">
-          <div style="display:flex;align-items:center;gap:10px">
-            <input type="checkbox" ${isSelected ? "checked" : ""} onchange="toggleCatalogSelect('${p.id}')" style="width:18px;height:18px;cursor:pointer">
-            <div class="thumb">${icon("phone", 20)}</div>
-          </div>
-          <div class="info">
-              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
-                <div>
-                  <div style="font-size:0.6875rem;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-bottom:2px">
-                    ${esc(p.capacity || "Equipo")} ${p.color ? `· ${esc(p.color)}` : ""} ${p.grade ? `· ${esc(p.grade)}` : ""}
-                  </div>
-                  <div class="title" style="font-size:1rem;font-weight:600">${esc(p.model)}</div>
-                </div>
-                ${getStatusBadge(p.status)}
-              </div>
-              <div class="sub" style="margin-top:4px">
-                IMEI: ${esc(p.imei)}
-              </div>
+               return `
+       <div class="card" style="${isSelected ? "border-color:var(--accent);background:var(--surface-2)" : ""}; --i:${index}">
+         <div class="row">
+           <div style="display:flex;align-items:center;gap:10px">
+             <input type="checkbox" ${isSelected ? "checked" : ""} onchange="toggleCatalogSelect('${p.id}')" style="width:18px;height:18px;cursor:pointer">
+             <div class="thumb">${icon("phone", 20)}</div>
+           </div>
+           <div class="info">
+               <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
+                 <div>
+                   <div style="font-size:0.6875rem;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-bottom:2px">
+                     ${esc(p.capacity || "Equipo")} ${p.color ? `· ${esc(p.color)}` : ""} ${p.grade ? `· ${esc(p.grade)}` : ""}
+                   </div>
+                   <div class="title" style="font-size:1rem;font-weight:600">${esc(p.model)}</div>
+                 </div>
+                 ${getStatusBadge(p.status)}
+               </div>
+               <div class="sub" style="margin-top:4px">
+                 IMEI: ${esc(p.imei)}
+               </div>
 
-            ${
-              isApartado
-                ? `
-              <div style="margin-top:8px;padding:8px 10px;background:var(--surface-2);border-radius:8px;border:1px solid var(--border);font-size:12px">
-                <div><b>Cliente:</b> ${esc(p.apartadoClient || "N/A")} (${esc(p.apartadoPhone || "N/A")})</div>
-                <div><b>Abono inicial:</b> ${fMoney(abono)} | <b style="color:var(--accent)">Saldo por cobrar: ${fMoney(saldoRestante)}</b></div>
-                ${p.apartadoDeadline ? `<div><b>Fecha límite:</b> ${fmtDate(p.apartadoDeadline)}</div>` : ""}
-              </div>
-            `
-                : ""
-            }
+             ${
+               isApartado
+                 ? `
+               <div style="margin-top:8px;padding:8px 10px;background:var(--surface-2);border-radius:8px;border:1px solid var(--border);font-size:12px">
+                 <div><b>Cliente:</b> ${esc(p.apartadoClient || "N/A")} (${esc(p.apartadoPhone || "N/A")})</div>
+                 <div><b>Abono inicial:</b> ${fMoney(abono)} | <b style="color:var(--accent)">Saldo por cobrar: ${fMoney(saldoRestante)}</b></div>
+                 ${p.apartadoDeadline ? `<div><b>Fecha límite:</b> ${fmtDate(p.apartadoDeadline)}</div>` : ""}
+               </div>
+             `
+                 : ""
+             }
 
-            <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
-              <span class="badge ${lowBat ? "warn" : ""}">${esc(p.bat)}% batería</span>
-              <span class="badge neutral">${fmtDate(p.date)}</span>
-              ${p.extraCost > 0 ? `<span class="badge neutral">Extra: +${fMoney(p.extraCost)}</span>` : ""}
-              ${p.shipStatus === "pendiente" ? `<button class="btn warn sm" style="padding:2px 8px;font-size:11px" onclick="payShip('phone','${p.id}')">${icon("truck", 12)} Pagar envío (${fMoney(+p.ship || 0)})</button>` : ""}
-            </div>
+             <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+               <span class="badge ${lowBat ? "warn" : ""}">${esc(p.bat)}% batería</span>
+               <span class="badge neutral">${fmtDate(p.date)}</span>
+               ${ageBadge}
+               ${p.extraCost > 0 ? `<span class="badge neutral">Extra: +${fMoney(p.extraCost)}</span>` : ""}
+               ${p.shipStatus === "pendiente" ? `<button class="btn warn sm" style="padding:2px 8px;font-size:11px" onclick="payShip('phone','${p.id}')">${icon("truck", 12)} Pagar envío (${fMoney(+p.ship || 0)})</button>` : ""}
+             </div>
 
-            <div class="meta-row" style="grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);">
-              <span>Costo<b style="font-variant-numeric:tabular-nums">${fMoney(totalCost)}</b></span>
-              <span>Venta<b style="font-variant-numeric:tabular-nums">${fMoney(p.price)}</b></span>
-              <span>Ganancia<b class="${margin >= 0 ? "pos" : "neg"}" style="font-variant-numeric:tabular-nums">${margin >= 0 ? "+" : ""}${fMoney(margin)}</b></span>
-            </div>
-          </div>
-        </div>
+             <div class="meta-row" style="grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);">
+               <span>Costo<b style="font-variant-numeric:tabular-nums">${fMoney(totalCost)}</b>${costBreakdown}</span>
+               <span>Venta<b style="font-variant-numeric:tabular-nums">${fMoney(p.price)}</b></span>
+               <span>Ganancia<b class="${margin >= 0 ? "pos" : "neg"}" style="font-variant-numeric:tabular-nums">${margin >= 0 ? "+" : ""}${fMoney(margin)} · ${roi}%</b></span>
+             </div>
+           </div>
+         </div>
         <div class="actions" style="display:flex; gap:6px; margin-top:12px; align-items:center;">
           ${
             isApartado
@@ -1094,33 +1122,48 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
         $("#view-acc").innerHTML = items
           .map((a, index) => {
             const low = a.qty <= (settings.lowStock || 2);
-            const totalCost = parseNum(a.cost) + parseNum(a.ship);
+            const costBase = parseNum(a.cost);
+            const costShip = parseNum(a.ship);
+            const totalCost = costBase + costShip;
+            const margin = parseNum(a.price) - totalCost;
+            const roi = totalCost > 0 ? ((margin / totalCost) * 100).toFixed(1) : 0;
+            const ageDays = getInventoryAge(a.date);
+            const ageBadge = ageDays !== null ? `<span class="badge age${ageDays > 25 ? " slow" : ""}">${ageDays}d</span>` : "";
+            const costBreakdown = costShip > 0
+              ? `<span class="cost-breakdown" style="font-size:11px;color:var(--muted);margin-left:8px">${fMoney(costBase)} + ${fMoney(costShip)} envío</span>`
+              : "";
+
             return `
-      <div class="card ${low ? "warn" : ""}" style="--i:${index}">
-        <div class="row">
-          <div class="thumb">${icon("plug", 20)}</div>
-          <div class="info">
-            <div class="title">${esc(a.name)}</div>
-            <div class="sub">
-  Costo ${fMoney(totalCost)} · Venta ${fMoney(a.price)}
-  ${a.shipStatus === "pendiente" ? `<button class="btn warn sm" style="margin-left:6px;padding:2px 6px;font-size:10px" onclick="payShip('acc','${a.id}')">${icon("truck", 11)} Pagar envío (${fMoney(+a.ship || 0)})</button>` : ""}
-</div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px">
-              <div class="stock">
-                <button onclick="modStock('${a.id}', -1)">${icon("x", 12, 2.5)}</button>
-                <b>${a.qty}</b>
-                <button onclick="modStock('${a.id}', 1)">${icon("plus", 12, 2.5)}</button>
-              </div>
-              <div style="display:flex;gap:6px">
-  <button class="btn green sm" onclick="prepSell('acc','${a.id}')">${icon("tag", 13)} Vender</button>
-  <button class="btn ghost sm" onclick="editAcc('${a.id}')" style="padding:0 10px">${icon("edit", 13)}</button>
-  <button class="btn ghost sm" onclick="confirmDelete('acc','${a.id}')" style="padding:0 10px">${icon("trash", 13)}</button>
-</div>
-            </div>
-            ${low ? `<div style="margin-top:10px"><span class="badge warn">${icon("alert", 11)} Stock bajo</span></div>` : ""}
-          </div>
-        </div>
-      </div>`;
+       <div class="card ${low ? "warn" : ""}" style="--i:${index}">
+         <div class="row">
+           <div class="thumb">${icon("plug", 20)}</div>
+           <div class="info">
+             <div class="title">${esc(a.name)}</div>
+             <div class="sub">
+   Costo ${fMoney(totalCost)}${costBreakdown} · Venta ${fMoney(a.price)}
+   ${a.shipStatus === "pendiente" ? `<button class="btn warn sm" style="margin-left:6px;padding:2px 6px;font-size:10px" onclick="payShip('acc','${a.id}')">${icon("truck", 11)} Pagar envío (${fMoney(+a.ship || 0)})</button>` : ""}
+ </div>
+             <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+               <span class="badge neutral">${fmtDate(a.date)}</span>
+               ${ageBadge}
+             </div>
+             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
+               <div class="stock">
+                 <button onclick="modStock('${a.id}', -1)">${icon("x", 12, 2.5)}</button>
+                 <b>${a.qty}</b>
+                 <button onclick="modStock('${a.id}', 1)">${icon("plus", 12, 2.5)}</button>
+               </div>
+               <div style="display:flex;gap:6px;align-items:center">
+                 <span style="font-size:12px;font-variant-numeric:tabular-nums;font-weight:600;color:var(--muted)">ROI: ${roi}%</span>
+   <button class="btn green sm" onclick="prepSell('acc','${a.id}')">${icon("tag", 13)} Vender</button>
+   <button class="btn ghost sm" onclick="editAcc('${a.id}')" style="padding:0 10px">${icon("edit", 13)}</button>
+   <button class="btn ghost sm" onclick="confirmDelete('acc','${a.id}')" style="padding:0 10px">${icon("trash", 13)}</button>
+ </div>
+             </div>
+             ${low ? `<div style="margin-top:10px"><span class="badge warn">${icon("alert", 11)} Stock bajo</span></div>` : ""}
+           </div>
+         </div>
+       </div>`;
           })
           .join("");
       }
@@ -1255,21 +1298,21 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
       <div class="wallet-card">
         <div class="cur">${icon("coins", 11)} Mercantil Bs</div>
         <div class="amt" style="font-size:16px">${fNum(wallet.mercantil)} Bs</div>
-        <div class="hint" style="font-size:10px;color:var(--green);margin-top:2px">≈ $${fNum(wallet.mercantil / (wallet.rateP2P || 1))}</div>
+        <div class="hint" style="font-size:10px;color:var(--green);margin-top:2px;font-variant-numeric:tabular-nums">≈ $${fNum(wallet.mercantil / (wallet.rateP2P || 1))}</div>
       </div>
       <div class="wallet-card">
         <div class="cur">${icon("coins", 11)} Bco Venezuela Bs</div>
         <div class="amt" style="font-size:16px">${fNum(wallet.bdv)} Bs</div>
-        <div class="hint" style="font-size:10px;color:var(--green);margin-top:2px">≈ $${fNum(wallet.bdv / (wallet.rateP2P || 1))}</div>
+        <div class="hint" style="font-size:10px;color:var(--green);margin-top:2px;font-variant-numeric:tabular-nums">≈ $${fNum(wallet.bdv / (wallet.rateP2P || 1))}</div>
       </div>
       <div class="wallet-card">
         <div class="cur">${icon("coins", 11)} Efectivo Bs</div>
         <div class="amt" style="font-size:16px">${fNum(wallet.bs_cash)} Bs</div>
-        <div class="hint" style="font-size:10px;color:var(--green);margin-top:2px">≈ $${fNum(wallet.bs_cash / (wallet.rateP2P || 1))}</div>
+        <div class="hint" style="font-size:10px;color:var(--green);margin-top:2px;font-variant-numeric:tabular-nums">≈ $${fNum(wallet.bs_cash / (wallet.rateP2P || 1))}</div>
       </div>
       <div class="wallet-card total" style="grid-column:1/-1">
         <div class="cur">${icon("coins", 11)} Equivalente COP</div>
-        <div class="amt" style="font-size:22px">${fMoney(wallet.cop, "$")} COP</div>
+        <div class="amt" style="font-size:22px;font-variant-numeric:tabular-nums">${fMoney(wallet.cop, "$")} COP</div>
       </div>
     </div>
 
@@ -1339,9 +1382,10 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
           rev += +h.sell || 0;
           prof += (+h.sell || 0) - (+h.cost || 0);
         });
+        const histRoi = rev > 0 ? ((prof / rev) * 100).toFixed(1) : 0;
         $("#dashGrid").innerHTML = `
     <div class="dash-card"><div class="lbl">${icon("chart", 11)} Ingresos</div><div class="val">${fMoney(rev)}</div></div>
-    <div class="dash-card" style="grid-column:span 2"><div class="lbl">${icon("percentage", 11)} Ganancia total</div><div class="val pos">+${fMoney(prof)}</div></div>`;
+    <div class="dash-card" style="grid-column:span 2"><div class="lbl">${icon("percentage", 11)} Ganancia total</div><div class="val pos">+${fMoney(prof)} · ${histRoi}%</div></div>`;
 
         const list = hist.slice().reverse();
         $("#view-history").innerHTML = `
@@ -1351,6 +1395,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
         ? list
             .map((h) => {
               const g = (+h.sell || 0) - (+h.cost || 0);
+              const hRoi = (+h.sell || 0) > 0 ? ((g / (+h.sell || 0)) * 100).toFixed(1) : 0;
               const hasPhone = !!(
                 h.clientPhone && String(h.clientPhone).replace(/\D/g, "")
               );
@@ -1381,14 +1426,15 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
 
               <div class="meta-row" style="margin-top:10px">
                 <span>Ingreso<b>${fMoney(h.sell)}</b></span>
-                <span>Ganancia<b class="pos">+${fMoney(g)}</b></span>
+                <span>Ganancia<b class="pos">+${fMoney(g)} · ${hRoi}%</b></span>
                 <span>Fecha<b>${fmtDate(h.date)}</b></span>
               </div>
             </div>
           </div>
           <div class="actions">
-            <button class="btn ghost" onclick="undoSale('${h.id}')">${icon("undo", 14)} Anular venta</button>
-            <button class="btn ghost" style="flex:0 0 42px" onclick="resendReceipt('${h.id}')" title="Reenviar recibo">${icon("message", 14)}</button>
+            <button class="btn primary sm" onclick="generateSaleReceipt('${h.id}')" title="Generar comprobante">${icon("file", 14)} Comprobante</button>
+            <button class="btn ghost sm" onclick="openWhatsAppForSale('${h.id}')" title="WhatsApp">${icon("message", 14)} WA</button>
+            <button class="btn ghost sm danger-ghost" onclick="undoSale('${h.id}')" title="Anular venta">${icon("undo", 14)} Anular</button>
           </div>
         </div>`;
             })
@@ -1400,6 +1446,157 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
           )
     }`;
       }
+
+      window.generateSaleReceipt = async (id) => {
+        const h = hist.find((x) => x.id === id);
+        if (!h) return;
+        const canvas = document.createElement("canvas");
+        const scale = 2;
+        canvas.width = 600 * scale;
+        canvas.height = 850 * scale;
+        const ctx = canvas.getContext("2d");
+        ctx.scale(scale, scale);
+
+        // Background
+        ctx.fillStyle = "#F8FAFC";
+        ctx.fillRect(0, 0, 600, 850);
+
+        // Card container
+        ctx.fillStyle = "#FFFFFF";
+        ctx.shadowColor = "rgba(15, 23, 42, 0.08)";
+        ctx.shadowBlur = 24;
+        ctx.shadowOffsetY = 8;
+        ctx.beginPath();
+        ctx.roundRect(32, 32, 536, 786, 20);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetY = 0;
+
+        // Header accent bar
+        ctx.fillStyle = "#0F172A";
+        ctx.beginPath();
+        ctx.roundRect(32, 32, 536, 110, [20, 20, 0, 0]);
+        ctx.fill();
+
+        // Header Text
+        ctx.fillStyle = "#FFFFFF";
+        ctx.font = "bold 20px Inter, sans-serif";
+        ctx.fillText(settings.businessName || "NEXUS STORE", 56, 76);
+
+        ctx.fillStyle = "#94A3B8";
+        ctx.font = "12px Inter, sans-serif";
+        ctx.fillText("COMPROBANTE DE VENTA & GARANTÍA OFICIAL", 56, 102);
+
+        // Status badge / receipt ID
+        ctx.fillStyle = "rgba(34, 197, 94, 0.15)";
+        ctx.beginPath();
+        ctx.roundRect(430, 64, 114, 28, 14);
+        ctx.fill();
+        ctx.fillStyle = "#22C55E";
+        ctx.font = "bold 11px Inter, sans-serif";
+        ctx.fillText("VERIFICADO", 450, 82);
+
+        // Content details
+        let y = 180;
+        const drawRow = (label, val, isBold = false, color = "#0F172A") => {
+          ctx.fillStyle = "#64748B";
+          ctx.font = "12px Inter, sans-serif";
+          ctx.fillText(label.toUpperCase(), 56, y);
+
+          ctx.fillStyle = color;
+          ctx.font = `${isBold ? "bold" : "600"} 15px Inter, sans-serif`;
+          ctx.textAlign = "right";
+          ctx.fillText(val, 544, y);
+          ctx.textAlign = "left";
+
+          ctx.strokeStyle = "#E2E8F0";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(56, y + 16);
+          ctx.lineTo(544, y + 16);
+          ctx.stroke();
+          y += 54;
+        };
+
+        const itemModel = h.name || "Equipo / Accesorio";
+        const snap = h.snapshot || {};
+        const capacity = snap.capacity ? ` (${snap.capacity})` : "";
+        const battery = snap.bat ? `${snap.bat}%` : (h.bat ? `${h.bat}%` : "100%");
+        const imei = h.imei && h.imei !== "N/A" ? h.imei : (snap.imei || "N/A");
+        const clientName = h.client || "Cliente General";
+        const amountPaid = fMoney(h.sell);
+        const dateStr = fmtDate(h.date);
+
+        drawRow("Cliente", clientName);
+        drawRow("Modelo", itemModel + capacity, true);
+        drawRow("IMEI / S/N", imei);
+        drawRow("Salud de Batería", battery);
+        drawRow("Fecha de Venta", dateStr);
+        drawRow("Monto Pagado", amountPaid, true, "#16A34A");
+
+        // Warranty Box
+        ctx.fillStyle = "#F1F5F9";
+        ctx.beginPath();
+        ctx.roundRect(56, y + 10, 488, 76, 12);
+        ctx.fill();
+
+        ctx.fillStyle = "#0F172A";
+        ctx.font = "bold 13px Inter, sans-serif";
+        ctx.fillText("🛡️ Garantía de 30 Días por Defectos de Fábrica", 76, y + 36);
+
+        ctx.fillStyle = "#475569";
+        ctx.font = "11.5px Inter, sans-serif";
+        ctx.fillText("Válida presentando este comprobante. No cubre golpes, humedad ni daños lógicos.", 76, y + 58);
+
+        // Footer note
+        ctx.fillStyle = "#94A3B8";
+        ctx.font = "11px Inter, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Gracias por su preferencia · Comprobante generado digitalmente", 300, 800);
+        ctx.textAlign = "left";
+
+        canvas.toBlob(async (blob) => {
+          if (!blob) return;
+          const file = new File([blob], `comprobante-${h.id}.png`, { type: "image/png" });
+          const shareData = {
+            title: `Comprobante ${itemModel}`,
+            text: `🧾 *RECIBO DE VENTA*\nCliente: ${clientName}\nProducto: ${itemModel}\nMonto: ${amountPaid}\nFecha: ${dateStr}\n✅ Garantía 30 días.`,
+            files: [file],
+          };
+
+          let shared = false;
+          if (navigator.canShare && navigator.canShare(shareData)) {
+            try {
+              await navigator.share(shareData);
+              shared = true;
+              showToast("¡Comprobante compartido exitosamente!");
+            } catch (err) {
+              if (err.name !== "AbortError") {
+                console.log("Share skipped", err);
+              }
+            }
+          }
+
+          if (!shared) {
+            // Fallback download & WhatsApp
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `comprobante-${h.id}.png`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast("Imagen de comprobante descargada");
+
+            if (h.clientPhone) {
+              setTimeout(() => {
+                openWhatsAppForSale(h.id);
+              }, 600);
+            }
+          }
+        }, "image/png");
+      };
 
       window.openWhatsAppForSale = (id) => {
         const h = hist.find((x) => x.id === id);
@@ -1455,15 +1652,25 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
     </div>
 
     <div class="section-title">Tasas de cambio</div>
-    <div class="card" style="padding:4px 14px">
-      <div class="setting-item" onclick="updateRate()">
-        <div class="setting-icon">${icon("refresh", 16)}</div>
-        <div class="setting-info"><div class="st">Tasa COP / USD</div><div class="ss">1 USD = ${fMoney(wallet.rate, "$")} COP</div></div>
+    <div class="card" style="padding:12px 14px">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
+        <div>
+          <label style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:700">Tasa BCV (Bs)</label>
+          <input type="number" class="input sm" value="${wallet.rateBcv}" onchange="wallet.rateBcv=+this.value;saveAll();renderWallet()" step="0.01" style="margin-top:4px">
+        </div>
+        <div>
+          <label style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:700">Tasa P2P (Bs)</label>
+          <input type="number" class="input sm" value="${wallet.rateP2P}" onchange="wallet.rateP2P=+this.value;saveAll();renderWallet()" step="0.01" style="margin-top:4px">
+        </div>
       </div>
-      <div class="setting-item" onclick="updateUsdtZinli()">
-        <div class="setting-icon" style="color:var(--purple);background:var(--purple-bg);border-color:transparent">${icon("zap", 16)}</div>
-        <div class="setting-info"><div class="st">Tasa P2P USDT / Zinli</div><div class="ss">1 USDT = ${fNum(wallet.usdtZinli)} Zinli</div></div>
+      <div>
+        <label style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:700">Tasa COP / USD</label>
+        <input type="number" class="input sm" value="${wallet.rate}" onchange="wallet.rate=+this.value;saveAll();renderWallet()" step="1" style="margin-top:4px;width:100%">
       </div>
+      <button class="btn primary sm" onclick="syncExchangeRates().then(()=>renderSettings())" style="width:100%;margin-top:12px">
+        ${icon("refresh", 14)} Actualizar ahora
+      </button>
+      ${wallet.lastRateUpdate ? `<div style="font-size:10px;color:var(--faint);text-align:center;margin-top:8px">Sincronizado: ${new Date(wallet.lastRateUpdate).toLocaleString()}</div>` : ""}
     </div>
 
     <div class="section-title">Inventario</div>
