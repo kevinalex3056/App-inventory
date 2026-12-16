@@ -136,10 +136,10 @@ function renderSettings() {
         <label style="font-size:10px;color:#fbbf24;text-transform:uppercase;font-weight:700">Tasa COP / USD</label>
         <input type="number" class="input sm" value="${(state.wallet.rate) ?? ''}" onchange="window.updateSettingRate('cop', this.value)" step="1" style="margin-top:4px;width:100%">
       </div>
-      <button class="btn primary sm" onclick="syncExchangeRates().then(()=>{renderSettings();showToast("Tasas actualizadas")})" style="width:100%;margin-top:12px">
+      <button class="btn primary sm" onclick="window.handleManualRateSync(this)" style="width:100%;margin-top:12px">
         ${icon("refresh", 14)} Actualizar ahora
       </button>
-      ${state.wallet.lastRateUpdate ? `<div style="font-size:10px;color:var(--faint);text-align:center;margin-top:8px">Sincronizado: ${new Date(state.wallet.lastRateUpdate).toLocaleString()}</div>` : ""}
+      ${state.wallet.lastRateUpdate ? `<div style="font-size:10px;color:var(--faint);text-align:center;margin-top:8px">Sincronizado: ${new Date(state.wallet.lastRateUpdate).toLocaleString()} · Auto cada 4h</div>` : ""}
     </div>
 
     <div class="section-title">Inventario</div>
@@ -1717,3 +1717,24 @@ export {
   confirmDialog,
   accountOptions
 };
+
+window.handleManualRateSync = async (btn) => {
+  if (btn) { btn.disabled = true; btn.textContent = "Actualizando tasas..."; }
+  try {
+    const res = await window.syncExchangeRates({ force: true });
+    if (typeof renderSettings === "function") renderSettings();
+    if (typeof window.renderWallet === "function") window.renderWallet();
+    if (res?.ok) showToast("Tasas guardadas: " + res.updated.join(", "));
+    else showToast("Sin respuesta de API; se mantienen tus tasas guardadas");
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = "Actualizar ahora"; }
+    showToast("Error al consultar tasas");
+  }
+};
+if (!window._rate4hTimer) {
+  window._rate4hTimer = setInterval(() => {
+    if (state?.currentUser && typeof window.syncExchangeRates === "function") {
+      window.syncExchangeRates({ force: false });
+    }
+  }, 15 * 60 * 1000);
+}

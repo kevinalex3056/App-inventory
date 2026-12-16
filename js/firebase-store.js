@@ -105,7 +105,7 @@ onAuthStateChanged(auth, async (user) => {
             console.error("Error en cargarDatos:", e);
           }
           try {
-            if (typeof syncLiveRates === "function") await syncLiveRates();
+            if (typeof syncExchangeRates === "function") await syncExchangeRates({ force: false });
           } catch (e) {
             console.error("Error en sincronizarTasasEnVivo:", e);
           }
