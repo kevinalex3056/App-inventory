@@ -166,8 +166,8 @@ function renderHistory() {
               }
 
               </div></div><div class="meta-row" style="margin-top:12px"><span>Ingreso<b>${fMoney(h.sell)}</b></span><span>Ganancia<b class="pos">+${fMoney(g)}</b><small style="display:block;font-size:9.5px;color:#34d399;font-weight:700;margin-top:2px">${hRoi}% margen</small></span><span>Fecha<b>${fmtDate(h.date)}</b></span></div>
-          <div class="actions">
-            <button class="btn primary sm" onclick="generateSaleReceipt('${h.id}')" title="Generar comprobante">${icon("file", 14)} Comprobante</button>
+          <div class="actions">${h.type !== "acc" ? `<button class="btn ghost sm" onclick="event.stopPropagation();window.openImeiPassportModal?.('${h.id}')" title="Hoja de Vida IMEI" style="height:30px;padding:0 9px;font-size:11px;border-radius:8px;color:#38bdf8;border-color:rgba(56,189,248,.35)">IMEI</button>` : ""}
+            <button class="btn primary sm" onclick="window.openReceiptModal ? window.openReceiptModal('${h.id}') : generateSaleReceipt('${h.id}')" title="Generar comprobante">${icon("file", 14)} Comprobante</button>
             <button class="btn ghost sm" onclick="openWhatsAppForSale('${h.id}')" title="WhatsApp">${icon("message", 14)} WA</button>
             <button class="btn ghost sm danger-ghost" onclick="undoSale('${h.id}')" title="Anular venta">${icon("undo", 14)} Anular</button>
           </div>

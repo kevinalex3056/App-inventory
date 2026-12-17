@@ -3,14 +3,18 @@ import { state, hooks } from "../state.js";
 
 const { saveAll, showToast } = window;
 
-export function getWarrantyStatus(saleRecord, defaultDays = 30) {
+export function getWarrantyStatus(saleRecord, defaultDays = null) {
   const purchaseDate = new Date(saleRecord.date);
   const now = new Date();
   const diffTime = Math.abs(now - purchaseDate);
   const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-  const warrantyDays = saleRecord.warrantyDays || defaultDays;
+  const cfgDef = Number(state.settings?.receiptConfig?.defaultWarrantyDays);
+  const fallback = defaultDays !== null ? Number(defaultDays) : (Number.isFinite(cfgDef) ? cfgDef : 30);
+  const hasW = saleRecord.warrantyDays !== undefined && saleRecord.warrantyDays !== null && saleRecord.warrantyDays !== "";
+  const warrantyDays = hasW ? Number(saleRecord.warrantyDays) : fallback;
   const daysLeft = warrantyDays - diffDays;
 
+  if (warrantyDays <= 0) return { status: "expired", daysLeft: 0, endDate: purchaseDate, label: "Sin garantía", badgeClass: "danger" };
   let status = "active";
   if (daysLeft < 0) status = "expired";
   else if (daysLeft <= 5) status = "expiring";

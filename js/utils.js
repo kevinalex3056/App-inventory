@@ -127,7 +127,7 @@ const num = parseFloat(cleanStr);
 };
 
 export const fMoney = (n, sym = "$") =>
-  sym + parseNum(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  sym + parseNum(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export const fNum = (n) =>
   parseNum(n).toLocaleString("en-US", { maximumFractionDigits: 4 });

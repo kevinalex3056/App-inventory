@@ -270,7 +270,8 @@ return `
             <button class="btn ghost sm" style="flex:1" onclick="prepApartado('${p.id}')" title="Apartar equipo">${icon("briefcase", 14)} Apartar</button>
           `
           }
-          <button class="btn ghost sm" onclick="editPhone('${p.id}')" style="width:34px;min-width:34px;height:34px;flex:0 0 34px;padding:0;justify-content:center" title="Editar">${icon("edit", 14)}</button>
+          <button class="btn ghost sm" onclick="event.stopPropagation();window.openImeiPassportModal?.('${p.id}')" title="Hoja de Vida IMEI" style="width:34px;min-width:34px;height:34px;flex:0 0 34px;padding:0;display:grid;place-items:center;border-radius:10px;color:#38bdf8"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg></button>
+            <button class="btn ghost sm" onclick="editPhone('${p.id}')" style="width:34px;min-width:34px;height:34px;flex:0 0 34px;padding:0;justify-content:center" title="Editar">${icon("edit", 14)}</button>
           <button class="btn ghost sm" onclick="confirmDelete('phone','${p.id}')" style="width:34px;min-width:34px;height:34px;flex:0 0 34px;padding:0;justify-content:center;color:var(--red)" title="Eliminar">${icon("trash", 14)}</button>
         </div>
       </div>`;

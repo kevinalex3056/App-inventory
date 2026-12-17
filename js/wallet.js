@@ -75,7 +75,7 @@ function calcGapVal() { return "0%"; }
 
 function renderWallet() {
         const capital = calculateCapital();
-        const recent = state.movs.slice(-12).reverse();
+        const recent = (window.NexoLedger ? window.NexoLedger.getSortedMovs().slice(0, 12) : state.movs.slice(-12).reverse());
         const gapInfo = typeof calcExchangeGap === "function" 
           ? calcExchangeGap(state.wallet.rateBcv, state.wallet.rateP2P)
           : { gapPct: 0 };
@@ -260,19 +260,19 @@ function renderWallet() {
         <div class="right">
           <div class="amt">−${fMoney(m.amt)}</div>
           <div class="prof">+${fMoney(m.amtIn)}</div>
-          <button class="btn ghost sm" style="margin-top:4px" onclick="undoMove('${m.id}')">${icon("undo", 11)}</button>
+          ${m.reversed || m.eventType === "reverso" || (window.NexoLedger && window.NexoLedger.classifyMove(m) === "reverso") ? "" : `<button class="btn ghost sm" style="margin-top:4px" onclick="undoMove('${m.id}')">${icon("undo", 11)}</button>`}
         </div>
       </div>`;
         }
         return `
     <div class="h-item">
       <div class="left">
-        <div class="l1">${esc(m.desc)}</div>
-        <div class="l2">${fmtDate(m.date)} · ${esc((m.acc || "").toUpperCase())}</div>
+        <div class="l1">${m.reversed ? '<span style="font-size:9px;color:#fca5a5;margin-right:4px">[REV]</span>' : m.eventType === "reverso" ? '<span style="font-size:9px;color:#fde68a;margin-right:4px">[CONTRA]</span>' : ""}${esc(m.desc)}</div>
+        <div class="l2">${fmtDate(m.date)}${m.acc ? ` · ${esc(m.acc.toUpperCase())}` : ""}</div>
       </div>
       <div class="right">
-        <div class="amt ${m.type === "gasto" ? "neg" : "pos"}">${m.type === "gasto" ? "−" : "+"}${fMoney(m.amt)}</div>
-        <button class="btn ghost sm" style="margin-top:4px" onclick="undoMove('${m.id}')">${icon("undo", 11)}</button>
+        <div class="amt ${m.reversed ? "" : m.type === "gasto" ? "neg" : "pos"}" style="${m.reversed ? "opacity:.5;text-decoration:line-through" : ""}">${m.type === "gasto" ? "−" : "+"}${fMoney(Number(m.amt) > 0 ? m.amt : (Number(m.amount) > 0 ? m.amount : (Number(m.usdEquiv) > 0 ? m.usdEquiv : 0)))}${m.bsAmt ? ` <small style="font-size:10px;opacity:.75">(Bs ${Number(m.bsAmt).toFixed(0)})</small>` : ""}</div>
+        ${m.reversed || m.eventType === "reverso" || (window.NexoLedger && window.NexoLedger.classifyMove(m) === "reverso") ? "" : `<button class="btn ghost sm" style="margin-top:4px" onclick="undoMove('${m.id}')">${icon("undo", 11)}</button>`}
       </div>
     </div>`;
       }

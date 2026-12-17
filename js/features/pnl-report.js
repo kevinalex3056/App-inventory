@@ -72,17 +72,18 @@ export function calculateMonthlyPnL(monthKey = null) {
   // Gastos Operativos de Caja (excluyendo compras directas de inventario)
   let opex = 0;
   const opexByCat = {};
-  const ignoredCats = ["Compra Equipo", "Compra Accesorio", "Ajuste Stock"];
-
+  const reversedIds = new Set();
+  (state?.movs || []).forEach(x => { if (x?.reversesId) reversedIds.add(String(x.reversesId)); });
   movs.forEach(m => {
-    if (m.type === "gasto" && !m.isNewProduct && !ignoredCats.includes(m.cat)) {
-      const amt = Number(m.amt || m.amount) || 0;
-      if (amt > 0) {
-        opex += amt;
-        const catName = m.cat || m.desc || "Gastos Varios";
-        opexByCat[catName] = (opexByCat[catName] || 0) + amt;
-      }
-    }
+    if (m.reversed || reversedIds.has(String(m.id)) || m.eventType === "reverso" || m.affectsPnL === false || m.type !== "gasto" || m.isNewProduct) return;
+    const L = window.NexoLedger;
+    const ev = L ? L.classifyMove(m) : null;
+    if (ev && L.NON_OPEX_EVENTS?.has(ev)) return;
+    if (L?.LEGACY_NON_OPEX_CATS?.has(m.cat)) return;
+    if (["Compra Equipo", "Compra Accesorio", "Ajuste Stock", "Envío", "Taller / Reparación", "Importación / Compra", "Contra-asiento", "Reintegro", "Saldo Inicial", "Ajuste Arqueo"].includes(m.cat)) return;
+    if (/^(compra\s+(usa|equipo|accesorio|inventario)\b|flete\s+(ve|usa|lote)\b|pago env[ií]o pendiente:|reversi[oó]n al borrar cuenta:|reverso\b|anulaci[oó]n venta:)/i.test(String(m.desc || ""))) return;
+    const amt = L ? L.moveUsdEquiv(m) : (Number(m.amt || m.amount) || 0);
+    if (amt > 0) { opex += amt; const catName = m.cat || m.desc || "Gastos Varios"; opexByCat[catName] = (opexByCat[catName] || 0) + amt; }
   });
 
   const netProfit = grossProfit - opex;

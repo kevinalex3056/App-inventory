@@ -142,6 +142,29 @@ function renderSettings() {
       ${state.wallet.lastRateUpdate ? `<div style="font-size:10px;color:var(--faint);text-align:center;margin-top:8px">Sincronizado: ${new Date(state.wallet.lastRateUpdate).toLocaleString()} · Auto cada 4h</div>` : ""}
     </div>
 
+    
+    <div class="section-title">Seguridad y Acceso</div>
+    <div class="card" style="padding:4px 14px">
+      <div class="setting-item" onclick="window.toggleDeviceBiometric()">
+        <div class="setting-icon" style="color:#60a5fa"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+        <div class="setting-info" style="flex:1">
+          <div class="st">Biometría / PIN del dispositivo</div>
+          <div class="ss">${localStorage.getItem("nexo_bio_on_" + (state.userUID || localStorage.getItem("nexo_last_uid"))) === "1" ? "Pide huella, rostro o PIN al entrar" : "Toca para vincular huella o PIN del equipo"}</div>
+        </div>
+        <span style="padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;${localStorage.getItem("nexo_bio_on_" + (state.userUID || localStorage.getItem("nexo_last_uid"))) === "1" ? "background:rgba(16,185,129,.15);color:#34d399;border:1px solid rgba(16,185,129,.28)" : "background:rgba(148,163,184,.12);color:#94a3b8;border:1px solid rgba(148,163,184,.25)"}">${localStorage.getItem("nexo_bio_on_" + (state.userUID || localStorage.getItem("nexo_last_uid"))) === "1" ? "Activo" : "Inactivo"}</span>
+      </div>
+      ${localStorage.getItem("nexo_bio_on_" + (state.userUID || localStorage.getItem("nexo_last_uid"))) === "1" ? `
+      <div class="setting-item" onclick="window.lockAppNow()">
+        <div class="setting-icon" style="color:#fbbf24"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+        <div class="setting-info" style="flex:1">
+          <div class="st">Bloquear pantalla ahora</div>
+          <div class="ss">Bloqueo automático tras 5 min de inactividad</div>
+        </div>
+      </div>` : ""}
+    </div>
+
+    
+  
     <div class="section-title">Inventario</div>
     <div class="card" style="padding:4px 14px">
       <div class="setting-item" onclick="editLowStock()">
@@ -156,6 +179,14 @@ function renderSettings() {
         <div class="setting-icon">${icon(isDark ? "moon" : "sun", 16)}</div>
         <div class="setting-info"><div class="st">Tema ${isDark ? "oscuro" : "claro"}</div><div class="ss">Cambia el aspecto de la aplicación</div></div>
         <div class="switch ${isDark ? "on" : ""}"></div>
+      </div>
+    </div>
+
+    <div class="section-title">Nota de Entrega y Comprobantes</div>
+    <div class="card" style="padding:4px 14px">
+      <div class="setting-item" onclick="window.openReceiptConfigModal?.()">
+        <div class="setting-icon">${icon("file", 16)}</div>
+        <div class="setting-info"><div class="st">Personalizar Nota de Entrega</div><div class="ss">${esc(window.getReceiptConfigSummary?.() || "Logo, RIF, Instagram, dirección y garantía")}</div></div>
       </div>
     </div>
 
@@ -207,25 +238,85 @@ function renderSettings() {
           root.innerHTML = "";
           document.body.style.overflow = "";
         }, 200);
-    $("#view-settings").insertAdjacentHTML("beforeend", `<button class="btn block" onclick="logout()" style="margin-top:14px;height:42px;border-radius:12px;background:rgba(239,68,68,.14);border:1px solid rgba(239,68,68,.3);color:#f87171;font-weight:700">Cerrar sesión</button>`);
       }
       window.closeModals = closeModal;
+      if ($("#view-settings") && !$("#view-settings button[onclick='logout()']")) {
+        $("#view-settings").insertAdjacentHTML("beforeend", `<button class="btn block" onclick="logout()" style="margin-top:14px;height:42px;border-radius:12px;background:rgba(239,68,68,.14);border:1px solid rgba(239,68,68,.3);color:#f87171;font-weight:700">Cerrar sesión</button>`);
+      }
       function modalHeader(title) {
         return `<div class="modal-head"><h2>${esc(title)}</h2><button class="iconbtn" onclick="closeModals()">${icon("x", 18)}</button></div>`;
       }
       function confirmDialog({
-        title,
-        text,
-        confirmLabel = "Eliminar",
-        onConfirm,
+        title, text, confirmLabel = "Eliminar", cancelLabel = "Cancelar", danger = true, onConfirm, onCancel
       }) {
-        openModal(`<div class="confirm-box"><div class="confirm-ic">${icon("alert", 24, 2)}</div><h3>${esc(title)}</h3><p>${esc(text)}</p></div>
-    <div class="modal-foot"><button class="btn ghost" onclick="closeModals()">Cancelar</button><button class="btn danger" id="confirmOk">${esc(confirmLabel)}</button></div>`);
-        $("#confirmOk").onclick = () => {
-          closeModal();
-          onConfirm();
-        };
+        document.getElementById("nexoConfirmOverlay")?.remove();
+        const ov = document.createElement("div");
+        ov.id = "nexoConfirmOverlay";
+        ov.setAttribute("role", "alertdialog");
+        ov.setAttribute("aria-modal", "true");
+        ov.style.cssText = "position:fixed;inset:0;z-index:10050;background:rgba(4,7,14,.78);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:16px";
+        ov.innerHTML = `<div style="width:100%;max-width:400px;background:var(--surface,#131b2c);border:1px solid var(--border,rgba(255,255,255,.14));border-radius:18px;padding:18px;box-shadow:0 24px 70px rgba(0,0,0,.8);color:var(--text,#f8fafc)">
+          <div class="confirm-box" style="padding:4px 0 12px"><div class="confirm-ic">${icon("alert", 24, 2)}</div><h3>${esc(title)}</h3><p>${esc(text)}</p></div>
+          <div class="modal-foot" style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
+            <button type="button" class="btn ghost" id="nexoConfirmCancel">${esc(cancelLabel)}</button>
+            <button type="button" class="btn ${danger ? "danger" : "primary"}" id="nexoConfirmOk">${esc(confirmLabel)}</button>
+          </div>
+        </div>`;
+        const close = (cb) => { document.removeEventListener("keydown", onKey, true); ov.remove(); if (typeof cb === "function") cb(); };
+        const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(onCancel); } };
+        ov.addEventListener("click", (e) => { if (e.target === ov) close(onCancel); });
+        document.addEventListener("keydown", onKey, true);
+        document.body.appendChild(ov);
+        ov.querySelector("#nexoConfirmCancel").onclick = () => close(onCancel);
+        ov.querySelector("#nexoConfirmOk").onclick = () => close(onConfirm);
+        ov.querySelector("#nexoConfirmOk")?.focus?.();
       }
+      window.confirmDialog = confirmDialog;
+
+      window.updateRate = () => {
+        const cur = Number(state.wallet?.rate) || 0;
+        openModal(`${modalHeader("Actualizar Tasa COP")}
+          <form id="fUpdateCopRate">
+            <div class="field"><label>Pesos colombianos (COP) por 1 USD</label>
+              <input name="rate" type="number" step="any" min="0.01" required value="${cur > 0 ? cur : ""}" placeholder="Ej: 4200" inputmode="decimal" />
+            </div>
+            <div class="modal-foot">
+              <button type="button" class="btn ghost" onclick="closeModals()">Cancelar</button>
+              <button type="submit" class="btn primary">Guardar tasa</button>
+            </div>
+          </form>`);
+        setTimeout(() => document.querySelector("#fUpdateCopRate input[name='rate']")?.focus?.(), 60);
+        document.getElementById("fUpdateCopRate").onsubmit = async (e) => {
+          e.preventDefault();
+          const val = parseNum(new FormData(e.target).get("rate"));
+          if (!(val > 0)) return showToast("Ingresa una tasa COP válida mayor a 0", false);
+          pushUndo("Actualizar tasa COP");
+          state.wallet.rate = val;
+          try { localStorage.setItem("rate", String(val)); } catch {}
+          const feePctVal = Math.min(95, Math.max(0, Number(fd.get("feePct")) || 0));
+          const feeFixVal = Math.max(0, Number(fd.get("feeFixed")) || 0);
+          const feeUsd = (feePctVal > 0 || feeFixVal > 0) ? Number((price * (feePctVal / 100) + feeFixVal).toFixed(2)) : 0;
+          if (feeUsd > 0) {
+            const feeAcc = isMixed ? (fd.get("acc1") || "usd") : (fd.get("account") || "usd");
+            const feeBsT = !isMixed ? (fd.get("bsRateType") || "p2p") : "p2p";
+            const feeNat = -window.NexoLedger.usdToNative(feeUsd, feeAcc, undefined, feeBsT);
+            window.NexoLedger.applyNativeDelta(feeAcc, feeNat);
+            const feePreset = fd.get("feePreset") || "pasarela";
+            window.NexoLedger.recordMove({
+              type: "gasto", eventType: "gasto_op", cat: "Comisión pasarela", module: "sales", saleId,
+              desc: `Comisión ${feePreset} · ${item.model || item.name}`,
+              amt: feeUsd, acc: feeAcc, nativeAmt: feeNat, usdEquiv: feeUsd, affectsPnL: true,
+              bsRateType: window.NexoLedger.isBsAcc(feeAcc) ? feeBsT : null,
+              itemId: item.id, itemType: item.model ? "phone" : "acc", imei: item.imei || ""
+            });
+          }
+          closeModal();
+          await saveAll();
+          window.render?.();
+          if (document.getElementById("nexoStmtModal")) window.renderLedgerStatement?.();
+          showToast("Tasa COP actualizada · " + val + " COP/USD", true);
+        };
+      };
 
       window.editPhone = (id) => {
         const p = state.phones.find((x) => x.id === id);
@@ -278,7 +369,7 @@ function renderSettings() {
           <option value="Binance" ${p.payMethod === "Binance" ? "selected" : ""}>Tarjeta Binance</option>
           <option value="Zinli" ${p.payMethod === "Zinli" ? "selected" : ""}>Tarjeta Zinli</option>
           <option value="Efectivo" ${p.payMethod === "Efectivo" ? "selected" : ""}>Efectivo Físico</option>
-        </select>
+        <option value="Pago Móvil" ${p.payMethod === "Pago Móvil" ? "selected" : ""}>Pago Móvil (Bs)</option><option value="Transferencia Bs" ${p.payMethod === "Transferencia Bs" ? "selected" : ""}>Transferencia (Bs)</option><option value="Bs Efectivo" ${p.payMethod === "Bs Efectivo" ? "selected" : ""}>Bs Efectivo</option></select>
       </div>
       <div class="field"><label>Descontar de</label>
         <select class="input" name="payCurrency">
@@ -286,6 +377,9 @@ function renderSettings() {
           <option value="usd" ${p.payCurrency === "usd" ? "selected" : ""}>USD ($)</option>
           <option value="zinli" ${p.payCurrency === "zinli" ? "selected" : ""}>Zinli</option>
           <option value="cop" ${p.payCurrency === "cop" ? "selected" : ""}>COP (Pesos)</option>
+          <option value="mercantil" ${p.payCurrency === "mercantil" ? "selected" : ""}>Mercantil (Bs)</option>
+          <option value="bdv" ${p.payCurrency === "bdv" ? "selected" : ""}>BDV (Bs)</option>
+          <option value="bs_cash" ${p.payCurrency === "bs_cash" ? "selected" : ""}>Bs Efectivo</option>
         </select>
       </div>
       <div class="field full"><label>Precio venta (USD)</label><input class="input" name="price" type="text" inputmode="decimal" required value="${(esc(p.price)) ?? ''}"></div>
@@ -321,11 +415,27 @@ function renderSettings() {
             state.wallet &&
             state.wallet[moneda] !== undefined
           ) {
+            let deducted = false;
             if (moneda === "cop") {
-              const tasa = state.wallet.rate || 1;
-              state.wallet.cop -= diferencia * tasa;
+              const tasa = Number(state.wallet.rate) || 0;
+              if (tasa > 0) {
+                state.wallet.cop = Number((state.wallet.cop - diferencia * tasa).toFixed(2));
+                deducted = true;
+              } else window.showToast?.("Falta tasa COP en Ajustes: saldo no ajustado");
+            } else if (["mercantil", "bdv", "bs_cash"].includes(moneda)) {
+              const tasaBs = Number(state.wallet.rateP2P || state.wallet.rateBcv) || 0;
+              if (tasaBs > 0) {
+                state.wallet[moneda] = Number((state.wallet[moneda] - diferencia * tasaBs).toFixed(2));
+                deducted = true;
+              } else window.showToast?.("Falta tasa BCV/P2P en Ajustes: saldo no ajustado");
             } else {
-              state.wallet[moneda] -= diferencia;
+              state.wallet[moneda] = Number((state.wallet[moneda] - diferencia).toFixed(2));
+              deducted = true;
+            }
+            if (deducted) {
+              state.movs = Array.isArray(state.movs) ? state.movs : [];
+              const absDif = Number(Math.abs(diferencia).toFixed(2));
+              window.NexoLedger.recordMove({ type: diferencia > 0 ? "gasto" : "ingreso", eventType: "ajuste_costo", cat: "Ajuste Equipo", module: "phones", amt: Math.abs(diferencia), acc: moneda, itemId: p.id, itemType: "phone", imei: p.imei || "", desc: "Ajuste costo " + (p.model || "equipo") + " (" + (diferencia > 0 ? "+" : "-") + "$" + Math.abs(diferencia).toFixed(2) + ")" });
             }
           }
 
@@ -381,7 +491,7 @@ function renderSettings() {
           <option value="Binance">Tarjeta Binance</option>
           <option value="Zinli">Tarjeta Zinli</option>
           <option value="Efectivo">Efectivo Físico</option>
-        </select>
+        <option value="Pago Móvil">Pago Móvil (Bs)</option><option value="Transferencia Bs">Transferencia (Bs)</option><option value="Bs Efectivo">Bs Efectivo</option></select>
       </div>
       <div class="field"><label>Descontar de</label>
         <select class="input" name="payCurrency">
@@ -389,7 +499,7 @@ function renderSettings() {
           <option value="usd">USD ($)</option>
           <option value="zinli">Zinli</option>
           <option value="cop">COP (Pesos)</option>
-        </select>
+        <option value="mercantil">Mercantil (Bs)</option><option value="bdv">BDV (Bs)</option><option value="bs_cash">Bs Efectivo</option></select>
       </div>
       <div class="field full"><label>Precio venta (USD)</label><input class="input" name="price" type="text" inputmode="decimal" required placeholder="0.00"></div>
       <div class="modal-foot full"><button type="button" class="btn ghost" onclick="closeModals()">Cancelar</button><button type="submit" class="btn primary">Guardar equipo</button></div>
@@ -413,12 +523,8 @@ function renderSettings() {
             state.wallet &&
             state.wallet[moneda] !== undefined
           ) {
-            if (moneda === "cop") {
-              const tasa = state.wallet.rate || 1;
-              state.wallet.cop -= totalGasto * tasa;
-            } else {
-              state.wallet[moneda] -= totalGasto;
-            }
+            const natDelta = -window.NexoLedger.usdToNative(totalGasto, moneda);
+            window.NexoLedger.applyNativeDelta(moneda, natDelta);
           }
 
           const item = {
@@ -443,21 +549,8 @@ function renderSettings() {
 
           // REGISTRAR COMPRA EN MOVIMIENTOS RECIENTES (CAJA)
           if (typeof state.movs !== "undefined") {
-            state.movs.push({
-              id: typeof uid === "function" ? uid() : Date.now().toString(),
-              type: "gasto",
-              cat: "Compra Equipo",
-              desc: "Compra equipo: " + item.model,
-              amt: totalGasto > 0 ? totalGasto : cost,
-              amount: totalGasto > 0 ? totalGasto : cost,
-              acc: moneda,
-              currency: moneda,
-              rate: moneda === "cop" ? state.wallet.rate : 1, // Tasa del momento
-              itemId: item.id,
-              itemType: "phone",
-              isNewProduct: true,
-              date: new Date().toISOString(),
-            });
+            const gAmt = totalGasto > 0 ? totalGasto : cost;
+            window.NexoLedger.recordMove({ type: "gasto", eventType: "compra_inv", cat: "Compra Equipo", module: "phones", desc: "Compra equipo: " + item.model, amt: gAmt, acc: moneda, itemId: item.id, itemType: "phone", imei: item.imei || "", isNewProduct: true });
           }
 
           state.phones.push(item);
@@ -489,7 +582,7 @@ function renderSettings() {
           <option value="Binance" ${a.payMethod === "Binance" ? "selected" : ""}>Tarjeta Binance</option>
           <option value="Zinli" ${a.payMethod === "Zinli" ? "selected" : ""}>Tarjeta Zinli</option>
           <option value="Efectivo" ${a.payMethod === "Efectivo" ? "selected" : ""}>Efectivo Físico</option>
-        </select>
+        <option value="Pago Móvil" ${a.payMethod === "Pago Móvil" ? "selected" : ""}>Pago Móvil (Bs)</option><option value="Transferencia Bs" ${a.payMethod === "Transferencia Bs" ? "selected" : ""}>Transferencia (Bs)</option><option value="Bs Efectivo" ${a.payMethod === "Bs Efectivo" ? "selected" : ""}>Bs Efectivo</option></select>
       </div>
       <div class="field"><label>Descontar de</label>
         <select class="input" name="payCurrency">
@@ -497,7 +590,7 @@ function renderSettings() {
           <option value="usd" ${a.payCurrency === "usd" ? "selected" : ""}>USD ($)</option>
           <option value="zinli" ${a.payCurrency === "zinli" ? "selected" : ""}>Zinli</option>
           <option value="cop" ${a.payCurrency === "cop" ? "selected" : ""}>COP (Pesos)</option>
-        </select>
+        <option value="mercantil" ${a.payCurrency === "mercantil" ? "selected" : ""}>Mercantil (Bs)</option><option value="bdv" ${a.payCurrency === "bdv" ? "selected" : ""}>BDV (Bs)</option><option value="bs_cash" ${a.payCurrency === "bs_cash" ? "selected" : ""}>Bs Efectivo</option></select>
       </div>
       <div class="field full"><label>Precio venta unitario (USD)</label><input class="input" name="price" type="text" inputmode="decimal" required value="${(esc(a.price)) ?? ''}"></div>
       <div class="modal-foot full"><button type="button" class="btn ghost" onclick="closeModals()">Cancelar</button><button type="submit" class="btn primary">Guardar cambios</button></div>
@@ -537,12 +630,9 @@ function renderSettings() {
             state.wallet &&
             state.wallet[moneda] !== undefined
           ) {
-            if (moneda === "cop") {
-              const tasa = state.wallet.rate || 1;
-              state.wallet.cop -= diferencia * tasa;
-            } else {
-              state.wallet[moneda] -= diferencia;
-            }
+            const natDif = -window.NexoLedger.usdToNative(diferencia, moneda);
+            window.NexoLedger.applyNativeDelta(moneda, natDif);
+            window.NexoLedger.recordMove({ type: diferencia > 0 ? "gasto" : "ingreso", eventType: "ajuste_costo", cat: "Ajuste Accesorio", module: "acc", desc: "Ajuste costo accesorio: " + a.name, amt: Math.abs(diferencia), nativeAmt: natDif, acc: moneda, itemId: a.id, itemType: "acc" });
           }
 
           Object.assign(a, {
@@ -580,7 +670,7 @@ function renderSettings() {
           <option value="Binance">Tarjeta Binance</option>
           <option value="Zinli">Tarjeta Zinli</option>
           <option value="Efectivo">Efectivo Físico</option>
-        </select>
+        <option value="Pago Móvil">Pago Móvil (Bs)</option><option value="Transferencia Bs">Transferencia (Bs)</option><option value="Bs Efectivo">Bs Efectivo</option></select>
       </div>
       <div class="field"><label>Descontar de</label>
         <select class="input" name="payCurrency">
@@ -588,7 +678,7 @@ function renderSettings() {
           <option value="usd">USD ($)</option>
           <option value="zinli">Zinli</option>
           <option value="cop">COP (Pesos)</option>
-        </select>
+        <option value="mercantil">Mercantil (Bs)</option><option value="bdv">BDV (Bs)</option><option value="bs_cash">Bs Efectivo</option></select>
       </div>
       <div class="field full"><label>Precio venta unitario (USD)</label><input class="input" name="price" type="text" inputmode="decimal" required placeholder="0.00"></div>
       <div class="modal-foot full"><button type="button" class="btn ghost" onclick="closeModals()">Cancelar</button><button type="submit" class="btn primary">Guardar accesorio</button></div>
@@ -614,12 +704,7 @@ function renderSettings() {
             state.wallet &&
             state.wallet[moneda] !== undefined
           ) {
-            if (moneda === "cop") {
-              const tasa = state.wallet.rate || 1;
-              state.wallet.cop -= totalGasto * tasa;
-            } else {
-              state.wallet[moneda] -= totalGasto;
-            }
+            window.NexoLedger.applyNativeDelta(moneda, -window.NexoLedger.usdToNative(totalGasto, moneda));
           }
 
           const item = {
@@ -637,21 +722,7 @@ function renderSettings() {
 
           // REGISTRAR COMPRA EN MOVIMIENTOS RECIENTES (CAJA)
           if (typeof state.movs !== "undefined") {
-            state.movs.push({
-              id: typeof uid === "function" ? uid() : Date.now().toString(),
-              type: "gasto",
-              cat: "Compra Accesorio",
-              desc: "Compra accesorio: " + item.name + " (x" + item.qty + ")",
-              amt: totalGasto > 0 ? totalGasto : cost * qty,
-              amount: totalGasto > 0 ? totalGasto : cost * qty,
-              acc: moneda,
-              currency: moneda,
-              rate: moneda === "cop" ? state.wallet.rate : 1, // Tasa del momento
-              itemId: item.id,
-              itemType: "acc",
-              isNewProduct: true,
-              date: new Date().toISOString(),
-            });
+            window.NexoLedger.recordMove({ type: "gasto", eventType: "compra_inv", cat: "Compra Accesorio", module: "acc", desc: "Compra accesorio: " + item.name + " (x" + item.qty + ")", amt: totalGasto > 0 ? totalGasto : cost * qty, acc: moneda, itemId: item.id, itemType: "acc", isNewProduct: true });
           }
 
           state.acc.push(item);
@@ -779,15 +850,54 @@ function renderSettings() {
           <div id="bsExactOutput" style="font-size:13.5px;font-weight:700;color:var(--green);margin-top:6px"></div>
         </div>
         ${type === "phone" ? renderTradeInFormSection() + renderComboSelector(item) : ""}
+        <div id="sellFeeWrap" style="margin-top:8px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+            <label style="font-size:11px;color:var(--muted);text-transform:uppercase;font-weight:600;margin:0">Comisión de pasarela (opcional)</label>
+            <span id="sellFeePreview" style="font-size:11px;font-weight:700;color:var(--amber)"></span>
+          </div>
+          <div style="display:grid;grid-template-columns:1.4fr .8fr .8fr;gap:6px">
+            <select class="input" name="feePreset" id="sellFeePreset" style="height:34px;font-size:12px" onchange="applySellFeePreset()">
+              <option value="none">Sin comisión</option>
+              <option value="zinli">Zinli</option>
+              <option value="binance">Binance P2P / Pay</option>
+              <option value="paypal">PayPal</option>
+              <option value="custom">Otra pasarela</option>
+            </select>
+            <input class="input" name="feePct" id="sellFeePct" type="number" step="0.01" min="0" max="95" value="0" placeholder="%" style="height:34px;font-size:12px" oninput="updateSellFeePreview()">
+            <input class="input" name="feeFixed" id="sellFeeFixed" type="number" step="0.01" min="0" value="0" placeholder="Fija $" style="height:34px;font-size:12px" oninput="updateSellFeePreview()">
+          </div>
+        </div>
         <div id="sellGapBadgeWrap"></div>
       </div>
       <div class="modal-foot full"><button type="button" class="btn ghost" onclick="closeModals()">Cancelar</button><button type="submit" class="btn green">${icon("message", 15)} Vender y enviar recibo</button></div>
     </form>`);
+        window.applySellFeePreset = () => {
+          const k = $("#sellFeePreset")?.value || "none";
+          const fees = window.getGatewayFees ? window.getGatewayFees() : {};
+          const p = k === "none" ? { pct: 0, fixed: 0 } : (fees[k] || { pct: 0, fixed: 0 });
+          if ($("#sellFeePct")) $("#sellFeePct").value = p.pct;
+          if ($("#sellFeeFixed")) $("#sellFeeFixed").value = p.fixed;
+          updateSellFeePreview();
+        };
+        window.updateSellFeePreview = () => {
+          const el = $("#sellFeePreview"); if (!el) return;
+          const tiActive = $("#tradeInToggle")?.checked;
+          const tiVal = tiActive ? parseNum($('input[name="tiValue"]')?.value) : 0;
+          const base = Math.max(0, parseNum($("#sellPrice")?.value || item.price) - tiVal);
+          const pct = Math.min(95, Math.max(0, Number($("#sellFeePct")?.value) || 0));
+          const fix = Math.max(0, Number($("#sellFeeFixed")?.value) || 0);
+          const fee = (pct > 0 || fix > 0) ? Number((base * (pct / 100) + fix).toFixed(2)) : 0;
+          el.textContent = fee > 0 ? `−${fMoney(fee)} · Neto ${fMoney(Math.max(0, base - fee))}` : "";
+        };
         window.handleSellAccountChange = () => {
           const accVal = $("#sellAccount").value;
           const isBs = ["mercantil", "bdv", "bs_cash"].includes(accVal);
           const bsWrap = $("#bsRateWrap");
           bsWrap.style.display = isBs ? "block" : "none";
+          const presetEl = $("#sellFeePreset");
+          if (presetEl && presetEl.value === "none") {
+            if (accVal === "zinli") { presetEl.value = "zinli"; applySellFeePreset(); }
+          } else updateSellFeePreview();
           updateBsCalculations();
         };
 
@@ -980,53 +1090,15 @@ function renderSettings() {
           }
 
           const processCredit = (accKey, usdAmount, bsRateChoice) => {
-            const isBs = ["mercantil", "bdv", "bs_cash"].includes(accKey);
-            if (isBs) {
-              const rate =
-                bsRateChoice === "p2p"
-                  ? state.wallet.rateP2P || 1
-                  : state.wallet.rateBcv || 1;
-              const bsAmt = usdAmount * rate;
-              state.wallet[accKey] += bsAmt;
-              state.movs.push({
-                id: uid(),
-                type: "ingreso",
-                cat: "Venta", saleId,
-                desc: `Venta ${item.model || item.name}${comboMovTag} (${accKey.toUpperCase()} @ ${bsRateChoice.toUpperCase()})`,
-                amt: usdAmount,
-                amount: usdAmount,
-                bsAmt,
-                acc: accKey,
-                currency: accKey,
-                date: new Date().toISOString(),
-              });
-            } else if (accKey === "cop") {
-              state.wallet.cop += usdAmount * (state.wallet.rate || 1);
-              state.movs.push({
-                id: uid(),
-                type: "ingreso",
-                cat: "Venta", saleId,
-                desc: `Venta ${item.model || item.name}${comboMovTag} (COP)`,
-                amt: usdAmount,
-                amount: usdAmount,
-                acc: "cop",
-                currency: "cop",
-                date: new Date().toISOString(),
-              });
-            } else {
-              state.wallet[accKey] += usdAmount;
-              state.movs.push({
-                id: uid(),
-                type: "ingreso",
-                cat: "Venta", saleId,
-                desc: `Venta ${item.model || item.name}${comboMovTag} (${accKey.toUpperCase()})`,
-                amt: usdAmount,
-                amount: usdAmount,
-                acc: accKey,
-                currency: accKey,
-                date: new Date().toISOString(),
-              });
-            }
+            const nat = window.NexoLedger.usdToNative(usdAmount, accKey, undefined, bsRateChoice || "p2p");
+            window.NexoLedger.applyNativeDelta(accKey, nat);
+            const rTag = window.NexoLedger.isBsAcc(accKey) ? ` @ ${(bsRateChoice || "p2p").toUpperCase()}` : "";
+            window.NexoLedger.recordMove({
+              type: "ingreso", eventType: "venta", cat: "Venta", module: "sales", saleId,
+              desc: `Venta ${item.model || item.name}${comboMovTag} (${accKey.toUpperCase()}${rTag})`,
+              amt: usdAmount, acc: accKey, nativeAmt: nat, bsRateType: window.NexoLedger.isBsAcc(accKey) ? (bsRateChoice || "p2p") : null,
+              itemId: item.id, itemType: item.model ? "phone" : "acc", imei: item.imei || ""
+            });
           };
 
           if (isMixed) {
@@ -1060,42 +1132,35 @@ function renderSettings() {
       };
 
       window.newWalletMove = () => {
-        openModal(`${modalHeader("Movimiento de caja")}
-    <form id="fWallet" class="form-grid">
-      <div class="field full"><label>Tipo de movimiento</label>
-        <select class="input" name="type"><option value="add">Ingreso extra</option><option value="sub">Gasto operativo</option></select>
-      </div>
-      <div class="field full"><label>Descripción</label><input class="input" name="desc" required placeholder="Pasajes, publicidad, etc." autofocus></div>
-      <div class="field"><label>Cuenta</label>
-        <select class="input" name="account"><option value="usd">Efectivo USD</option><option value="cop">Efectivo COP</option><option value="usdt">USDT</option><option value="zinli">Zinli</option></select>
-      </div>
-      <div class="field"><label>Monto</label><input class="input" name="amount" type="text" inputmode="decimal" required placeholder="0.00"></div>
-      <div class="modal-foot full"><button type="button" class="btn ghost" onclick="closeModals()">Cancelar</button><button type="submit" class="btn primary">Registrar</button></div>
-    </form>`);
+        const opts = [["usd","Efectivo USD ($)"],["usdt","USDT (Binance)"],["zinli","Zinli ($)"],["mercantil","Mercantil (Bs)"],["bdv","Bco. Venezuela (Bs)"],["bs_cash","Bs Efectivo"],["cop","Efectivo COP"]];
+        openModal(modalHeader("Movimiento de caja") + '<form id="fWallet" class="form-grid">'
+          + '<div class="field full"><label>Tipo de movimiento</label><select class="input" name="type"><option value="add">Ingreso extra</option><option value="sub">Gasto operativo</option></select></div>'
+          + '<div class="field full"><label>Descripción</label><input class="input" name="desc" required placeholder="Pasajes, publicidad, etc."></div>'
+          + '<div class="field"><label>Cuenta</label><select class="input" id="wmA" name="account">' + opts.map(([k,l]) => '<option value="'+k+'">'+l+'</option>').join("") + '</select></div>'
+          + '<div class="field"><label id="wmL">Monto (USD)</label><input class="input" id="wmM" name="amount" type="text" inputmode="decimal" required placeholder="0.00"><div id="wmH" style="font-size:11px;color:var(--muted);margin-top:4px"></div></div>'
+          + '<div class="modal-foot full"><button type="button" class="btn ghost" onclick="closeModals()">Cancelar</button><button type="submit" class="btn primary">Registrar</button></div></form>');
+        const ae = $("#wmA"), me = $("#wmM"), le = $("#wmL"), he = $("#wmH");
+        const u = { usd:"USD", usdt:"USDT", zinli:"USD", mercantil:"Bs", bdv:"Bs", bs_cash:"Bs", cop:"COP" };
+        const upd = () => {
+          const acc = ae.value, v = parseNum(me.value), un = u[acc] || acc, eq = Math.abs(window.NexoLedger.nativeToUsd(v, acc));
+          le.textContent = "Monto (" + un + ")";
+          he.textContent = "Disp: " + (Number(state.wallet?.[acc]) || 0).toFixed(acc==="cop"?0:2) + " " + un + (v>0 && acc!=="usd" && acc!=="usdt" ? " · ≈ $" + eq.toFixed(2) + " USDT" : "");
+        };
+        ae.onchange = upd; me.oninput = upd; upd();
         $("#fWallet").onsubmit = async (e) => {
           e.preventDefault();
-          const fd = new FormData(e.target);
-          const type = fd.get("type"),
-            desc = fd.get("desc"),
-            account = fd.get("account"),
-            amount = parseNum(fd.get("amount"));
-          pushUndo((type === "sub" ? "Gasto · " : "Ingreso · ") + desc);
-          if (type === "sub") state.wallet[account] -= amount;
-          else state.wallet[account] += amount;
-          state.movs.push({
-            id: uid(),
-            type: type === "sub" ? "gasto" : "ingreso",
-            desc,
-            amt: amount,
-            acc: account,
-            date: new Date().toISOString(),
-          });
-          closeModal();
-          await saveAll();
+          const fd = new FormData(e.target), t = fd.get("type"), desc = String(fd.get("desc")||"").trim(), acc = fd.get("account"), amt = parseNum(fd.get("amount"));
+          if (!(amt > 0)) return showToast("Monto inválido", false);
+          if ((window.NexoLedger.isBsAcc(acc) || acc === "cop") && !(window.NexoLedger.rateForAcc(acc) > 0)) return showToast("Falta tasa de " + acc.toUpperCase(), false);
+          pushUndo((t === "sub" ? "Gasto · " : "Ingreso · ") + desc);
+          const nat = t === "sub" ? -amt : amt, eq = Math.abs(window.NexoLedger.nativeToUsd(amt, acc));
+          window.NexoLedger.applyNativeDelta(acc, nat);
+          window.NexoLedger.recordMove({ type: t==="sub"?"gasto":"ingreso", eventType: t==="sub"?"gasto_op":"ingreso_manual", cat: t==="sub"?"Gasto Operativo":"Ingreso Manual", module:"wallet", desc, amt:eq, nativeAmt:nat, usdEquiv:eq, acc });
+          closeModal(); await saveAll(); window.render?.();
+          if (document.getElementById("nexoStmtModal")) window.renderLedgerStatement?.();
           showToast("Movimiento registrado", true);
         };
       };
-
       function accountOptions(selected, exclude) {
         return Object.entries(ACCOUNTS)
           .map(
@@ -1207,19 +1272,9 @@ function renderSettings() {
           pushUndo(
             `Transferir ${ACCOUNTS[fromK].label} → ${ACCOUNTS[toK].label}`,
           );
-          state.wallet[fromK] -= amt;
-          state.wallet[toK] += r.out;
-          state.movs.push({
-            id: uid(),
-            type: "transfer",
-            from: fromK,
-            to: toK,
-            amt: amt,
-            amtIn: r.out,
-            desc: `${ACCOUNTS[fromK].label} → ${ACCOUNTS[toK].label}`,
-            acc: fromK,
-            date: new Date().toISOString(),
-          });
+          window.NexoLedger.applyNativeDelta(fromK, -amt);
+          const balTo = window.NexoLedger.applyNativeDelta(toK, r.out);
+          window.NexoLedger.recordMove({ type: "transfer", eventType: fromK === toK ? "transferencia" : "cambio_divisa", from: fromK, to: toK, amt, amtIn: r.out, acc: fromK, balanceAfterTo: balTo, module: "wallet", desc: `${ACCOUNTS[fromK].label} → ${ACCOUNTS[toK].label}` });
           closeModal();
           await saveAll();
           const outTxt =
@@ -1248,35 +1303,23 @@ function renderSettings() {
           state.wallet &&
           state.wallet[moneda] !== undefined
         ) {
-          if (delta > 0) {
-            // Si aumentas stock (+1), descuenta el costo de la caja
-            if (moneda === "cop")
-              state.wallet.cop -= costoUnidad * (state.wallet.rate || 1);
-            else state.wallet[moneda] -= costoUnidad;
-          } else if (delta < 0) {
-            // Si reduces stock (-1), devuelve el costo a la caja
-            if (moneda === "cop")
-              state.wallet.cop += costoUnidad * (state.wallet.rate || 1);
-            else state.wallet[moneda] += costoUnidad;
-          }
+          const natSt = (delta > 0 ? -1 : 1) * window.NexoLedger.usdToNative(costoUnidad * Math.abs(delta), moneda);
+          window.NexoLedger.applyNativeDelta(moneda, natSt);
         }
 
         // 3. Registrar en Movimientos Recientes guardando la cantidad modificada (qtyChange)
         if (costoUnidad > 0 && typeof state.movs !== "undefined") {
-          state.movs.push({
-            id: typeof uid === "function" ? uid() : Date.now().toString(),
+          window.NexoLedger.recordMove({
             type: delta > 0 ? "gasto" : "ingreso",
+            eventType: "ajuste_stock",
             cat: "Ajuste Stock",
-            desc:
-              "Ajuste stock " + (delta > 0 ? "+" : "") + delta + ": " + a.name,
+            module: "acc",
+            desc: "Ajuste stock " + (delta > 0 ? "+" : "") + delta + ": " + a.name,
             amt: costoUnidad * Math.abs(delta),
-            amount: costoUnidad * Math.abs(delta),
             acc: moneda,
-            currency: moneda,
-            itemId: a.id, // ID del producto vinculado
-            itemType: "acc", // Tipo de producto
-            qtyChange: delta, // <--- Guarda las unidades sumadas/restadas (+1 o -1)
-            date: new Date().toISOString(),
+            itemId: a.id,
+            itemType: "acc",
+            qtyChange: delta
           });
         }
 
@@ -1318,26 +1361,22 @@ function renderSettings() {
           onConfirm: async () => {
             pushUndo("Pagar envío · " + name);
 
-            if (state.wallet && state.wallet[moneda] !== undefined) {
-              if (moneda === "cop") state.wallet.cop -= shipCost * (state.wallet.rate || 1);
-              else state.wallet[moneda] -= shipCost;
-            }
+            window.NexoLedger.applyNativeDelta(moneda, -window.NexoLedger.usdToNative(shipCost, moneda));
 
             item.shipStatus = "pagado";
 
             if (typeof state.movs !== "undefined") {
-              state.movs.push({
-                id: typeof uid === "function" ? uid() : Date.now().toString(),
+              window.NexoLedger.recordMove({
                 type: "gasto",
+                eventType: "flete",
                 cat: "Envío",
+                module: isPhone ? "phones" : "acc",
                 desc: "Pago envío pendiente: " + name,
                 amt: shipCost,
-                amount: shipCost,
                 acc: moneda,
-                currency: moneda,
-                itemId: item.id, // <--- Guarda ID del producto
-                itemType: type, // <--- Guarda 'phone' o 'acc'
-                date: new Date().toISOString(),
+                itemId: item.id,
+                itemType: isPhone ? "phone" : "acc",
+                imei: item.imei || ""
               });
             }
 
@@ -1369,37 +1408,29 @@ function renderSettings() {
             pushUndo("Eliminar " + name);
 
             const moneda = item.payCurrency || "usd";
-            let totalDevolver = 0;
-
-            if (state.wallet && state.wallet[moneda] !== undefined) {
-              const envioPagado =
-                item.shipStatus === "pendiente" ? 0 : parseNum(item.ship);
-              totalDevolver = isPhone
-                ? parseNum(item.cost) + envioPagado
-                : parseNum(item.cost) * parseNum(item.qty) + envioPagado;
-
-              if (moneda === "cop")
-                state.wallet.cop += totalDevolver * (state.wallet.rate || 1);
-              else state.wallet[moneda] += totalDevolver;
+            let costRefunded = false, shipRefunded = false;
+            const linkedMovs = (state.movs || []).filter((mv) => !mv.reversed && mv.eventType !== "reverso" && mv.type === "gasto" && mv.itemId && String(mv.itemId) === String(item.id));
+            for (const mv of linkedMovs) {
+              const evMv = window.NexoLedger.classifyMove(mv);
+              const hasVal = Math.abs(Number(mv.nativeAmt ?? mv.amt ?? 0)) >= 0.005 && mv.acc && mv.acc !== "inventario" && mv.acc !== "none";
+              if (evMv === "compra_inv") {
+                window.NexoLedger.recordReversal(mv, { applyWallet: hasVal, module: isPhone ? "phones" : "acc", desc: "Reintegro por eliminación: " + name });
+                if (hasVal) costRefunded = true;
+              } else if (evMv === "flete" && item.shipStatus !== "pendiente") {
+                window.NexoLedger.recordReversal(mv, { applyWallet: hasVal, module: isPhone ? "phones" : "acc", desc: "Reintegro envío por eliminación: " + name });
+                if (hasVal) shipRefunded = true;
+              }
             }
-
+            let totalDevolver = 0;
+            if (state.wallet && state.wallet[moneda] !== undefined) {
+              const fbCost = costRefunded ? 0 : (isPhone ? parseNum(item.cost) : parseNum(item.cost) * parseNum(item.qty));
+              const fbShip = (shipRefunded || item.shipStatus === "pendiente") ? 0 : parseNum(item.ship);
+              totalDevolver = Number((fbCost + fbShip).toFixed(2));
+              if (totalDevolver > 0) window.NexoLedger.applyNativeDelta(moneda, window.NexoLedger.usdToNative(totalDevolver, moneda));
+            }
             if (isPhone) state.phones = state.phones.filter((x) => x.id !== id);
             else state.acc = state.acc.filter((x) => x.id !== id);
-
-            // Registrar movimiento de reintegro en Caja
-            if (totalDevolver > 0 && typeof state.movs !== "undefined") {
-              state.movs.push({
-                id: typeof uid === "function" ? uid() : Date.now().toString(),
-                type: "ingreso",
-                cat: "Reintegro",
-                desc: "Reintegro por eliminación: " + name,
-                amt: totalDevolver,
-                amount: totalDevolver,
-                acc: moneda,
-                currency: moneda,
-                date: new Date().toISOString(),
-              });
-            }
+            if (totalDevolver > 0) window.NexoLedger.recordMove({ type: "ingreso", eventType: "reintegro", cat: "Reintegro", module: isPhone ? "phones" : "acc", desc: "Reintegro por eliminación: " + name, amt: totalDevolver, acc: moneda, itemId: item.id, itemType: isPhone ? "phone" : "acc", imei: item.imei || "" });
 
             await saveAll();
             if (typeof renderAll === "function") renderAll();
@@ -1414,8 +1445,11 @@ function renderSettings() {
       };
       function revertSaleRecord(sale) {
   if (!sale) return;
+  const childCombos = state.hist.filter(h => h.comboParentId === sale.id);
+  const matchedMovs = (state.movs || []).filter(mv => !mv.reversed && mv.eventType !== "reverso" && ((mv.saleId && String(mv.saleId) === String(sale.id)) || (!mv.saleId && mv.cat === "Venta" && sale.name && String(mv.desc || "").includes(sale.name) && Math.abs(new Date(mv.date || 0) - new Date(sale.date || 0)) < 15000)));
+  state.voidedSales = Array.isArray(state.voidedSales) ? state.voidedSales : [];
+  state.voidedSales.push({ ...JSON.parse(JSON.stringify(sale)), voidedAt: new Date().toISOString(), childCombos });
   state.hist = state.hist.filter(h => h.id !== sale.id && h.comboParentId !== sale.id);
-  state.movs = state.movs.filter(mv => !(mv.saleId && mv.saleId === sale.id) && !(!mv.saleId && mv.cat === "Venta" && sale.name && String(mv.desc || "").includes(sale.name) && Math.abs(new Date(mv.date || 0) - new Date(sale.date || 0)) < 15000));
   if (sale.tradeInId) state.phones = state.phones.filter(x => String(x.id) !== String(sale.tradeInId));
   if (sale.type === "phone") {
     if (sale.snapshot) { if (!state.phones.some(x => String(x.id) === String(sale.snapshot.id))) { if (typeof sale.origIndex === "number" && sale.origIndex >= 0) state.phones.splice(Math.min(sale.origIndex, state.phones.length), 0, sale.snapshot); else state.phones.push(sale.snapshot); } }
@@ -1424,61 +1458,112 @@ function renderSettings() {
     const qty = sale.qtySold || 1, a = sale.snapshot?.id ? state.acc.find(x => x.id === sale.snapshot.id) : state.acc.find(x => x.name === sale.name);
     if (a) a.qty += qty; else if (sale.snapshot) state.acc.push({ ...JSON.parse(JSON.stringify(sale.snapshot)), qty });
   }
-  const rev = (acc, usd, bsT) => {
-    if (["mercantil", "bdv", "bs_cash"].includes(acc)) state.wallet[acc] -= usd * (bsT === "p2p" ? state.wallet.rateP2P || 1 : state.wallet.rateBcv || 1);
-    else if (acc === "cop") state.wallet.cop -= usd * (sale.rate || state.wallet.rate || 1);
-    else if (acc && state.wallet[acc] !== undefined) state.wallet[acc] -= usd;
-  };
-  const childCombos = state.hist.filter(h => h.comboParentId === sale.id);
   const comboList = Array.isArray(sale.comboAccs) && sale.comboAccs.length ? sale.comboAccs : childCombos.map(c => ({ id: c.snapshot?.id || String(c.id).split("-acc-")[1], qty: c.qtySold || 1, sell: c.sell || 0 }));
-  const comboUsd = comboList.reduce((s, ca) => s + (Number(ca.sell) || 0), 0);
-  if (sale.isMixed) { if (sale.account1 && sale.amount1) rev(sale.account1, sale.amount1, sale.bsRateType || "bcv"); if (sale.account2 && sale.amount2) rev(sale.account2, sale.amount2, sale.bsRateType || "bcv"); }
-  else rev(sale.account, (Number(sale.sell) || 0) + comboUsd, sale.bsRateType || "bcv");
-  if (comboList.length) {
-    comboList.forEach(ca => {
-      const accIt = state.acc.find(x => String(x.id) === String(ca.id));
-      if (accIt) accIt.qty = (Number(accIt.qty) || 0) + (Number(ca.qty) || 1);
-    });
-    state.hist = state.hist.filter(h => h.comboParentId !== sale.id);
+  if (matchedMovs.length) {
+    matchedMovs.forEach(mv => window.NexoLedger.recordReversal(mv, { desc: `Anulación venta: ${sale.name}`, module: "sales", meta: { voidedSaleId: sale.id } }));
+  } else {
+    const revFb = (acc, usd, bsT) => {
+      if (!acc) return;
+      const nat = -window.NexoLedger.usdToNative(usd, acc, undefined, bsT || "p2p");
+      window.NexoLedger.applyNativeDelta(acc, nat);
+      window.NexoLedger.recordMove({ type: "gasto", eventType: "reverso", cat: "Contra-asiento", module: "sales", saleId: sale.id, acc, amt: usd, nativeAmt: nat, imei: sale.imei || "", desc: `Anulación venta: ${sale.name}` });
+    };
+    const comboUsd = comboList.reduce((sum, ca) => sum + (Number(ca.sell) || 0), 0);
+    if (sale.isMixed) { if (sale.account1 && sale.amount1) revFb(sale.account1, sale.amount1, sale.bsRateType); if (sale.account2 && sale.amount2) revFb(sale.account2, sale.amount2, sale.bsRateType); }
+    else revFb(sale.account, (Number(sale.sell) || 0) + comboUsd, sale.bsRateType);
   }
+  comboList.forEach(ca => { const accIt = state.acc.find(x => String(x.id) === String(ca.id)); if (accIt) accIt.qty = (Number(accIt.qty) || 0) + (Number(ca.qty) || 1); });
 }
 window.undoSale = (id) => {
-  const sale = state.hist.find(h => h.id === id);
-  if (!sale) return;
-  confirmDialog({ title: "¿Anular esta venta?", text: "Volverá el equipo vendido, se borrará el de permuta (si hubo) y se descontará el dinero.", confirmLabel: "Anular venta", onConfirm: async () => { pushUndo("Anular venta · " + sale.name); revertSaleRecord(sale); await saveAll(); if (typeof window.render === "function") window.render(); showToast("Venta anulada · " + sale.name, true); } });
+  const sale = state.hist.find(h => h.id === id); if (!sale) return;
+  confirmDialog({ title: "¿Anular esta venta?", text: "Se registrará un contra-asiento (sin borrar el historial), volverá el equipo y se descontará el dinero exacto.", confirmLabel: "Anular venta", onConfirm: async () => { pushUndo("Anular venta · " + sale.name); revertSaleRecord(sale); await saveAll(); window.render?.(); window.renderLedgerStatement?.(); showToast("Venta anulada con contra-asiento · " + sale.name, true); } });
 };
-
-      window.undoMove = (id) => {
-  const m = state.movs.find(x => x.id === id);
-  if (!m) return;
-  const linked = m.saleId ? state.hist.find(h => h.id === m.saleId) : (m.cat === "Venta" ? state.hist.find(h => String(m.desc || "").includes(h.name) && Math.abs(new Date(m.date || 0) - new Date(h.date || 0)) < 15000) : null);
+window.undoMove = (id) => {
+  const m = state.movs.find(x => String(x.id) === String(id)); if (!m) return;
+  if (m.reversed || m.eventType === "reverso") { showToast("Este movimiento ya está revertido"); return; }
+  const ev = window.NexoLedger.classifyMove(m);
+  const linked = m.saleId ? state.hist.find(h => String(h.id) === String(m.saleId)) : (m.cat === "Venta" ? state.hist.find(h => String(m.desc || "").includes(h.name) && Math.abs(new Date(m.date || 0) - new Date(h.date || 0)) < 15000) : null);
   if (linked) {
-    confirmDialog({ title: "¿Revertir venta completa?", text: "Regresará el equipo vendido, se borrará el de permuta, se anulará la venta y se descontará el dinero.", confirmLabel: "Sí, revertir todo", onConfirm: async () => { pushUndo("Revertir venta · " + linked.name); revertSaleRecord(linked); await saveAll(); if (typeof window.render === "function") window.render(); showToast("Venta revertida · " + linked.name, true); } });
+    confirmDialog({ title: "¿Revertir venta completa?", text: "Se registrará un contra-asiento, regresará el equipo vendido y se actualizará el saldo.", confirmLabel: "Sí, revertir", onConfirm: async () => {
+      pushUndo("Revertir venta · " + linked.name); revertSaleRecord(linked); await saveAll();
+      window.render?.();
+      if (document.getElementById("nexoStmtModal")) window.renderLedgerStatement?.();
+      window.updateToolsBadge?.();
+      showToast("Venta revertida · " + linked.name, true);
+    } });
     return;
   }
-  const isTr = m.type === "transfer";
-  confirmDialog({ title: isTr ? "¿Revertir transferencia?" : "¿Eliminar movimiento?", text: isTr ? "Se devolverá el dinero a la cuenta origen." : "Se revertirá el cambio en la caja y el inventario.", confirmLabel: "Sí, revertir", onConfirm: async () => {
+  const extraTxt =
+    (m.module === "receivables" || ev === "cobro_cxc" || ev === "pago_cxp") ? " Además se descontará ese abono en Cuentas por Cobrar / Pagar." :
+    (ev === "apartado" || m.cat === "Apartado") ? " Además el equipo apartado volverá a Disponible." :
+    (m.cat === "Envío" && m.itemId) ? " Además el envío del producto volverá a pendiente." :
+    (ev === "apertura") ? " No moverá tu saldo en Billetera; solo anulará la línea base de conciliación." :
+    (ev === "trade_in") ? " Además se retirará del inventario el equipo recibido en permuta." :
+    (m.module === "import") ? " Solo revertirá el dinero en caja (si el equipo ya ingresó, elimínalo desde Inventario)." : "";
+  confirmDialog({ title: "¿Revertir con contra-asiento?", text: "El movimiento quedará marcado como REVERTIDO y se creará el asiento inverso exacto." + extraTxt, confirmLabel: "Sí, revertir", onConfirm: async () => {
     pushUndo("Revertir movimiento");
-    if (isTr) { state.wallet[m.from] += m.amt; state.wallet[m.to] -= m.amtIn; }
-    else if (m.acc && state.wallet[m.acc] !== undefined) { let amt = m.amt; if (m.acc === "cop" && amt < 100000) amt *= (m.rate || 1); if (m.type === "gasto") state.wallet[m.acc] += amt; else state.wallet[m.acc] -= amt; }
-    if (m.isNewProduct || m.cat === "Compra Equipo" || m.cat === "Compra Accesorio") {
-      if (m.itemType === "phone" || m.cat === "Compra Equipo") state.phones = m.itemId ? state.phones.filter(p => String(p.id) !== String(m.itemId)) : state.phones.filter(p => !m.desc.includes(p.model));
-      else state.acc = m.itemId ? state.acc.filter(a => String(a.id) !== String(m.itemId)) : state.acc.filter(a => !m.desc.includes(a.name));
+    if (ev === "apertura") {
+      window.NexoLedger.recordReversal(m, { applyWallet: false, module: "reconciliation" });
+    } else if (ev === "arqueo" && m.meta && typeof m.meta.walletDeltaApplied === "number") {
+      window.NexoLedger.recordReversal(m, { applyWallet: false, module: "reconciliation" });
+      if (Math.abs(m.meta.walletDeltaApplied) >= 0.005) window.NexoLedger.applyNativeDelta(m.acc, -m.meta.walletDeltaApplied);
+    } else {
+      window.NexoLedger.recordReversal(m, { module: m.module || "wallet" });
+    }
+    if (m.module === "receivables" || ev === "cobro_cxc" || ev === "pago_cxp") {
+      const list = Array.isArray(state.receivables) ? state.receivables : [];
+      let rec = m.refId ? list.find(r => String(r.id) === String(m.refId)) : null;
+      if (!rec) rec = list.find(r => Array.isArray(r.payments) && r.payments.some(p => p.movId && String(p.movId) === String(m.id)));
+      if (!rec) rec = list.find(r => r.person && String(m.desc || "").includes(r.person) && (!r.concept || String(m.desc || "").includes(r.concept)));
+      if (rec && Array.isArray(rec.payments)) {
+        let pIdx = rec.payments.findIndex(p => p.movId && String(p.movId) === String(m.id));
+        if (pIdx === -1) {
+          for (let i = rec.payments.length - 1; i >= 0; i--) {
+            const p = rec.payments[i];
+            if (Math.abs((Number(p.amountUsd) || 0) - (Number(m.amt) || 0)) < 0.01 && (!p.acc || p.acc === m.acc)) { pIdx = i; break; }
+          }
+        }
+        if (pIdx !== -1) {
+          const [rem] = rec.payments.splice(pIdx, 1);
+          rec.reversedPayments = Array.isArray(rec.reversedPayments) ? rec.reversedPayments : [];
+          rec.reversedPayments.push({ ...rem, reversedAt: new Date().toISOString(), reversedByMovId: m.reversedById || null });
+          rec.paidUsd = Math.max(0, Number(((Number(rec.paidUsd) || 0) - (Number(rem.amountUsd) || 0)).toFixed(2)));
+        }
+      }
+    } else if (ev === "apartado" || m.cat === "Apartado") {
+      const ph = state.phones.find(x => (x.apartadoMovId && x.apartadoMovId === m.id) || (m.itemId && String(x.id) === String(m.itemId)));
+      if (ph && ph.status === "Apartado") {
+        ph.status = "Disponible";
+        delete ph.apartadoClient; delete ph.apartadoPhone; delete ph.apartadoDeadline;
+        delete ph.apartadoAbono; delete ph.apartadoAccount; delete ph.apartadoBsAmt;
+        delete ph.apartadoRate; delete ph.apartadoBsRateType; delete ph.apartadoMovId;
+      }
+    } else if (m.cat === "Envío" && m.itemId) {
+      const it = (m.itemType === "acc" ? state.acc : state.phones).find(x => String(x.id) === String(m.itemId));
+      if (it && it.shipStatus === "pagado") it.shipStatus = "pendiente";
+    } else if (ev === "trade_in" && m.itemId) {
+      state.phones = state.phones.filter(p => String(p.id) !== String(m.itemId));
+    } else if (m.module !== "import" && (m.isNewProduct || (m.itemId && (m.cat === "Compra Equipo" || m.cat === "Compra Accesorio")))) {
+      if (m.itemType === "phone" || m.cat === "Compra Equipo") {
+        if (m.itemId) state.phones = state.phones.filter(p => String(p.id) !== String(m.itemId));
+        else { const matches = state.phones.filter(p => p.model && p.model.length >= 3 && String(m.desc || "").includes(p.model)); if (matches.length === 1) state.phones = state.phones.filter(p => p !== matches[0]); }
+      } else {
+        if (m.itemId) state.acc = state.acc.filter(a => String(a.id) !== String(m.itemId));
+        else { const matches = state.acc.filter(a => a.name && a.name.length >= 3 && String(m.desc || "").includes(a.name)); if (matches.length === 1) state.acc = state.acc.filter(a => a !== matches[0]); }
+      }
     } else if (m.cat === "Taller / Reparación" && m.itemId) {
       const phItem = state.phones.find(x => String(x.id) === String(m.itemId));
-      if (phItem) {
-        phItem.extraCost = Math.max(0, (Number(phItem.extraCost) || 0) - (Number(m.amt) || 0));
-        if (Array.isArray(phItem.repairs)) {
-          phItem.repairs = m.repairId ? phItem.repairs.filter(r => r.id !== m.repairId) : phItem.repairs.slice(0, -1);
-        }
-        if (m.prevStatus) phItem.status = m.prevStatus;
-      }
-    } else if (m.itemId) {
-      const it = (m.itemType === "phone" ? state.phones : state.acc).find(x => String(x.id) === String(m.itemId));
-      if (it) { const c = m.qtyChange || 1; if (m.type === "gasto") it.qty = Math.max(0, (it.qty || 0) - c); else if (m.type === "ingreso" && m.cat === "Ajuste Stock") it.qty = (it.qty || 0) + c; }
+      if (phItem) { phItem.extraCost = Math.max(0, (Number(phItem.extraCost) || 0) - (Number(m.amt) || 0)); if (Array.isArray(phItem.repairs)) phItem.repairs = m.repairId ? phItem.repairs.filter(r => r.id !== m.repairId) : phItem.repairs.slice(0, -1); if (m.prevStatus) phItem.status = m.prevStatus; }
+    } else if (m.itemId && m.cat === "Ajuste Stock") {
+      const it = state.acc.find(x => String(x.id) === String(m.itemId));
+      if (it) { const c = Math.abs(m.qtyChange || 1); it.qty = m.type === "gasto" ? Math.max(0, (it.qty || 0) - c) : (it.qty || 0) + c; }
     }
-    state.movs = state.movs.filter(x => x.id !== id);
-    await saveAll(); if (typeof window.render === "function") window.render(); showToast("Movimiento revertido", true);
+    await saveAll();
+    window.render?.();
+    if (document.getElementById("nexoStmtModal")) window.renderLedgerStatement?.();
+    if (document.getElementById("nexoReceivablesModal")) window.renderReceivablesModal?.();
+    window.updateToolsBadge?.();
+    showToast("Movimiento revertido (contra-asiento registrado)", true);
   } });
 };
       window.resendReceipt = (id) => {
@@ -1595,7 +1680,7 @@ window.undoSale = (id) => {
       };
 
       window.exportBackup = () => {
-        const data = { phones: state.phones, acc: state.acc, hist: state.hist, movs: state.movs, wallet: state.wallet, settings: state.settings };
+        const data = { phones: state.phones, acc: state.acc, hist: state.hist, movs: state.movs, receivables: state.receivables || [], voidedSales: state.voidedSales || [], wallet: state.wallet, settings: state.settings };
         const blob = new Blob([JSON.stringify(data, null, 2)], {
           type: "application/json",
         });
@@ -1621,6 +1706,8 @@ window.undoSale = (id) => {
             if (Array.isArray(data.acc)) state.acc = data.acc;
             if (Array.isArray(data.hist)) state.hist = data.hist;
             if (Array.isArray(data.movs)) state.movs = data.movs;
+            if (Array.isArray(data.receivables)) state.receivables = data.receivables;
+            if (Array.isArray(data.voidedSales)) state.voidedSales = data.voidedSales;
             if (data.wallet) state.wallet = Object.assign(state.wallet, data.wallet);
             if (data.settings)
               state.settings = Object.assign(state.settings, data.settings);
@@ -1644,12 +1731,11 @@ window.undoSale = (id) => {
             state.acc = [];
             state.hist = [];
             state.movs = [];
+            state.receivables = [];
+            state.voidedSales = [];
             state.wallet = {
-              usd: 0,
-              cop: 0,
-              usdt: 0,
-              zinli: 0,
-              rate: state.wallet.rate,
+              usd: 0, cop: 0, usdt: 0, zinli: 0, mercantil: 0, bdv: 0, bs_cash: 0,
+              rate: state.wallet.rate, rateBcv: state.wallet.rateBcv, rateP2P: state.wallet.rateP2P, rateParalelo: state.wallet.rateParalelo, rateEurBcv: state.wallet.rateEurBcv,
               usdtZinli: state.wallet.usdtZinli,
             };
             await saveAll();

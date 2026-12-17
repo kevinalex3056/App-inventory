@@ -1,3 +1,13 @@
+import "./js/features/crm.js";
+import "./js/features/imei-passport.js";
+import "./js/features/ledger.js";
+import "./js/features/ledger-statement.js";
+import "./js/features/import-batches.js";
+import "./js/features/rate-calculator.js";
+import { initPrivacyMode } from "./js/features/privacy-mode.js";
+import { injectHeaderActions } from "./js/features/tools-drawer.js";
+import "./js/features/receivables.js";
+import { initMobileSwipeNav } from "./js/features/mobile-gestures.js";
 import "./js/core-bridge.js";
 import { syncExchangeRates } from "./js/firebase-store.js";
 import { getStatusBadge } from "./js/utils.js";
@@ -167,3 +177,12 @@ hooks.bootUI = bootUI;
 hooks.render = render;
 hooks.updateHeaderSub = updateHeaderSub;
 Object.assign(window, Utils, Core, Phones, Acc, Wallet, History, Modals, { bootUI, render, updateHeaderSub });
+
+initMobileSwipeNav();
+
+setTimeout(() => { injectHeaderActions(); initPrivacyMode(); }, 300);
+
+import "./js/features/receipt-generator.js";
+
+import "./js/features/receipt-config.js";
+window.renderSettings = renderSettings;

@@ -80,6 +80,7 @@ export const state = {
         bs_cash: 0,
         rate: 4000,
         rateBcv: 0,
+        rateEurBcv: 0,
         rateP2P: 0,
         usdtZinli: 1,
       },

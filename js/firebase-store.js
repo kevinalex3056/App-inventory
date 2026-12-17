@@ -1,6 +1,8 @@
+import { syncEurBcvRate, loadCachedEurBcv } from "./features/rate-calculator.js";
+import { initSecurityGuard, runDailyCloudBackup, sanitizeStatePayload, resetSecuritySession } from "./features/security.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, sendPasswordResetEmail, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
+import { initializeFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
 import { state, hooks } from "./state.js";
 
 const _w = typeof window !== "undefined" ? window : globalThis;
@@ -85,7 +87,7 @@ const firebaseConfig = {
       };
       const app = initializeApp(firebaseConfig);
       const auth = getAuth(app);
-      const db = getFirestore(app);
+      const db = initializeFirestore(app, { experimentalForceLongPolling: true });
 
       
 // state
@@ -100,7 +102,7 @@ onAuthStateChanged(auth, async (user) => {
           const bottomNav = document.querySelector(".bottom-nav");
           if (bottomNav) bottomNav.classList.remove("hidden");
           try {
-            if (typeof loadData === "function") await loadData(); if (typeof bootUI === "function") bootUI(); if (typeof switchTab === "function") switchTab("phones"); if (typeof setPhoneStatusFilter === "function") setPhoneStatusFilter("todos");
+            if (typeof loadData === "function") await loadData(); if (typeof bootUI === "function") bootUI(); if (typeof switchTab === "function") switchTab("phones"); if (typeof setPhoneStatusFilter === "function") setPhoneStatusFilter("todos"); initSecurityGuard();
           } catch (e) {
             console.error("Error en cargarDatos:", e);
           }
@@ -111,7 +113,7 @@ onAuthStateChanged(auth, async (user) => {
           }
           bootUI();
           switchTab("phones");
-          if (typeof setPhoneStatusFilter === "function") setPhoneStatusFilter("todos");
+          if (typeof setPhoneStatusFilter === "function") setPhoneStatusFilter("todos"); initSecurityGuard();
         } else {
           document.getElementById("mainApp")?.classList.add("hidden");
           document.getElementById("fabBtn")?.classList.add("hidden");
@@ -274,7 +276,9 @@ window.logout = logout;
                 rateChoice === "p2p"
                   ? state.wallet.rateP2P || 1
                   : state.wallet.rateBcv || 1;
-              state.wallet[accKey] += usdAmount * state.rate;
+              const bsAmt = Number((usdAmount * rate).toFixed(2));
+              state.wallet[accKey] = Number(((Number(state.wallet[accKey]) || 0) + bsAmt).toFixed(2));
+              p._liqBs = bsAmt; p._liqRate = rate;
             } else if (accKey === "cop") {
               state.wallet.cop += usdAmount * (state.wallet.rate || 1);
             } else if (state.wallet[accKey] !== undefined) {
@@ -300,16 +304,12 @@ window.logout = logout;
             date: new Date().toISOString(),
           });
 
-          state.movs.push({
-            id: uid(),
-            type: "ingreso",
-            cat: "Venta",
+          window.NexoLedger.recordMove({
+            type: "ingreso", eventType: "venta", cat: "Venta", module: "apartado",
             desc: `Liquidación Apartado: ${p.model} (${account.toUpperCase()})`,
-            amt: restante,
-            amount: restante,
-            acc: account,
-            currency: account,
-            date: new Date().toISOString(),
+            amt: restante, acc: account, bsRateType,
+            nativeAmt: p._liqBs ?? window.NexoLedger.usdToNative(restante, account, undefined, bsRateType),
+            saleId: state.hist[state.hist.length - 1]?.id || null, itemId: p.id, itemType: "phone", imei: p.imei || ""
           });
 
           state.phones = state.phones.filter((x) => x.id !== id);
@@ -381,25 +381,23 @@ window.logout = logout;
                     bsRateType === "p2p"
                       ? state.wallet.rateP2P || 1
                       : state.wallet.rateBcv || 1;
-                  state.wallet[account] += abono * state.rate;
+                  const bsAb = Number((abono * rate).toFixed(2));
+                  state.wallet[account] = Number(((Number(state.wallet[account]) || 0) + bsAb).toFixed(2));
+                  p.apartadoBsAmt = bsAb; p.apartadoRate = rate; p.apartadoBsRateType = bsRateType;
                 } else if (account === "cop") {
                   state.wallet.cop += abono * (state.wallet.rate || 1);
                 } else if (state.wallet[account] !== undefined) {
                   state.wallet[account] += abono;
                 }
 
-                state.movs.push({
-                  id: uid(),
-                  type: "ingreso",
-                  cat: "Apartado",
-                  itemId: p.id,
+                const abMv = window.NexoLedger.recordMove({
+                  type: "ingreso", eventType: "apartado", cat: "Apartado", module: "apartado",
                   desc: `Abono Apartado ${p.model} (${fd.get("client")})`,
-                  amt: abono,
-                  amount: abono,
-                  acc: account,
-                  currency: account,
-                  date: new Date().toISOString(),
+                  amt: abono, acc: account, bsRateType,
+                  nativeAmt: p.apartadoBsAmt ?? window.NexoLedger.usdToNative(abono, account, undefined, bsRateType),
+                  itemId: p.id, itemType: "phone", imei: p.imei || ""
                 });
+                p.apartadoMovId = abMv.id;
               }
 
               p.status = "Apartado";
@@ -424,6 +422,7 @@ window.logout = logout;
           p.status = "Disponible";
           delete p.apartadoClient; delete p.apartadoPhone;
           delete p.apartadoDeadline; delete p.apartadoAbono; delete p.apartadoAccount;
+          delete p.apartadoBsAmt; delete p.apartadoRate; delete p.apartadoBsRateType; delete p.apartadoMovId;
         };
         if (abono <= 0) {
           pushUndo("Cancelar apartado · " + p.model);
@@ -434,15 +433,20 @@ window.logout = logout;
         openModal(`${modalHeader("Cancelar Apartado - " + p.model)}<div class="form-grid"><div class="field full"><p style="color:var(--muted);line-height:1.5">Cliente: <b style="color:var(--text)">${esc(p.apartadoClient || "Sin nombre")}</b><br>Abono: <b style="color:var(--text)">${abono.toFixed(2)} USD</b> (${accKey.toUpperCase()})</p></div><div class="modal-foot full" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn ghost" onclick="closeModals()">Volver</button><button type="button" class="btn ghost" id="btnKeepAb">Liberar sin devolver</button><button type="button" class="btn danger" id="btnRefAb">Devolver abono</button></div></div>`);
         $("#btnKeepAb").onclick = async () => {
           pushUndo("Cancelar apartado · " + p.model);
+          window.NexoLedger.recordMove({ type: "ingreso", eventType: "apartado_cancelado", cat: "Apartado cancelado", module: "apartado", desc: `Apartado liberado (abono retenido): ${p.model}`, amt: abono, acc: "inventario", nativeAmt: 0, usdEquiv: abono, itemId: p.id, itemType: "phone", imei: p.imei || "" });
           limpiar(); closeModal(); await saveAll();
           showToast("Apartado cancelado · Equipo disponible", true);
         };
         $("#btnRefAb").onclick = async () => {
           pushUndo("Devolver apartado · " + p.model);
-          if (["mercantil", "bdv", "bs_cash"].includes(accKey)) state.wallet[accKey] = Math.max(0, (state.wallet[accKey] || 0) - abono * (state.wallet.rateP2P || state.wallet.rateBcv || 1));
-          else if (accKey === "cop") state.wallet.cop = Math.max(0, (state.wallet.cop || 0) - abono * (state.wallet.rate || 1));
-          else if (state.wallet[accKey] !== undefined) state.wallet[accKey] = Math.max(0, (state.wallet[accKey] || 0) - abono);
-          state.movs.push({ id: uid(), type: "gasto", cat: "Devolución Apartado", desc: `Devolución apartado: ${p.model}`, amt: abono, amount: abono, acc: accKey, currency: accKey, date: new Date().toISOString() });
+          const origAb = p.apartadoMovId ? state.movs.find((x) => x.id === p.apartadoMovId) : null;
+          if (origAb && !origAb.reversed) {
+            window.NexoLedger.recordReversal(origAb, { desc: `Devolución apartado: ${p.model}`, module: "apartado" });
+          } else {
+            const natRev = (["mercantil", "bdv", "bs_cash"].includes(accKey) && p.apartadoBsAmt > 0) ? -p.apartadoBsAmt : -window.NexoLedger.usdToNative(abono, accKey);
+            window.NexoLedger.applyNativeDelta(accKey, natRev, { allowNegative: true });
+            window.NexoLedger.recordMove({ type: "gasto", eventType: "reverso", cat: "Devolución Apartado", module: "apartado", desc: `Devolución apartado: ${p.model}`, amt: abono, acc: accKey, nativeAmt: natRev, itemId: p.id, itemType: "phone", imei: p.imei || "" });
+          }
           limpiar(); closeModal(); await saveAll();
           showToast("Abono devuelto y equipo disponible", true);
         };
@@ -618,6 +622,7 @@ window.togglePending = () => { state.pendingExpanded = !state.pendingExpanded; r
       if (bcv && Number(bcv.promedio) > 0) {
         state.wallet.rateBcv = Number(bcv.promedio);
         localStorage.setItem("rateBcv", String(state.wallet.rateBcv));
+        syncEurBcvRate(true);
       }
       if (p2p && Number(p2p.promedio) > 0) {
         state.wallet.rateP2P = Number(p2p.promedio);
@@ -651,6 +656,9 @@ window.togglePending = () => { state.pendingExpanded = !state.pendingExpanded; r
     const cachedCop = localStorage.getItem("rateCop");
     const cachedDate = localStorage.getItem("lastRateUpdate");
     if (cachedBcv) state.wallet.rateBcv = parseNum(cachedBcv);
+    const cachedEur = localStorage.getItem("rateEurBcv");
+    if (cachedEur) state.wallet.rateEurBcv = parseNum(cachedEur);
+    else loadCachedEurBcv();
     if (cachedP2P) state.wallet.rateP2P = parseNum(cachedP2P);
     if (cachedCop) state.wallet.rate = parseNum(cachedCop);
     if (cachedDate) state.wallet.lastRateUpdate = cachedDate;
@@ -790,7 +798,7 @@ const ACCOUNTS = {
       }
 
       function snapshot() {
-        return JSON.parse(JSON.stringify({ phones: state.phones, acc: state.acc, hist: state.hist, movs: state.movs, wallet: state.wallet }));
+        return JSON.parse(JSON.stringify({ phones: state.phones, acc: state.acc, hist: state.hist, movs: state.movs, receivables: state.receivables || [], voidedSales: state.voidedSales || [], wallet: state.wallet }));
       }
       export function _pushUndoImpl(label) {
         state.undoStack.push({
@@ -800,17 +808,25 @@ const ACCOUNTS = {
         });
         if (state.undoStack.length > 30) state.undoStack.shift();
       }
+      if (typeof window !== "undefined") window._pushUndoImpl = _pushUndoImpl;
       async function undoLast() {
+        state.undoStack = Array.isArray(state.undoStack) ? state.undoStack : [];
         const entry = state.undoStack.pop();
         if (!entry) {
           showToast("No hay cambios que deshacer");
           return;
         }
         const s = entry.snapshot;
+        if (!s || !Array.isArray(s.phones)) {
+          showToast("No se pudo restaurar este cambio");
+          return;
+        }
         state.phones = s.phones;
         state.acc = s.acc;
         state.hist = s.hist;
         state.movs = s.movs;
+        if (Array.isArray(s.receivables)) state.receivables = s.receivables;
+        if (Array.isArray(s.voidedSales)) state.voidedSales = s.voidedSales;
         state.wallet = s.wallet;
 
         await saveAll();
@@ -823,6 +839,10 @@ const ACCOUNTS = {
           if (typeof renderWallet === "function") renderWallet();
         }
 
+        if (document.getElementById("nexoStmtModal")) window.renderLedgerStatement?.();
+        if (document.getElementById("nexoReceivablesModal")) window.renderReceivablesModal?.();
+        if (document.getElementById("nexoImeiModal")) window.renderImeiPassport?.();
+        window.updateToolsBadge?.();
         showToast("Deshecho: " + entry.label);
       }
 
@@ -862,18 +882,18 @@ const ACCOUNTS = {
           const bottomNav = document.querySelector(".bottom-nav");
           if (bottomNav) bottomNav.classList.remove("hidden");
           try {
-            if (typeof loadData === "function") await loadData(); if (typeof bootUI === "function") bootUI(); if (typeof switchTab === "function") switchTab("phones"); if (typeof setPhoneStatusFilter === "function") setPhoneStatusFilter("todos");
+            if (typeof loadData === "function") await loadData(); if (typeof bootUI === "function") bootUI(); if (typeof switchTab === "function") switchTab("phones"); if (typeof setPhoneStatusFilter === "function") setPhoneStatusFilter("todos"); initSecurityGuard();
           } catch (e) {
             console.error("Error en cargarDatos:", e);
           }
           try {
-            if (typeof syncLiveRates === "function") await syncLiveRates();
+            if (typeof syncExchangeRates === "function") await syncExchangeRates({ force: false });
           } catch (e) {
             console.error("Error en sincronizarTasasEnVivo:", e);
           }
           bootUI();
           switchTab("phones");
-          if (typeof setPhoneStatusFilter === "function") setPhoneStatusFilter("todos");
+          if (typeof setPhoneStatusFilter === "function") setPhoneStatusFilter("todos"); initSecurityGuard();
         } else {
           document.getElementById("mainApp")?.classList.add("hidden");
           document.getElementById("fabBtn")?.classList.add("hidden");
@@ -909,7 +929,7 @@ const ACCOUNTS = {
           }
         }
       };
-      window.logout = () => signOut(auth);
+      window.logout = () => { resetSecuritySession(); return signOut(auth); };
       window.resetPassword = () => {
         const e = prompt("Ingresa tu correo para recuperar contraseña:");
         if (!e) return;
@@ -921,46 +941,148 @@ const ACCOUNTS = {
 
       
 let dataLoaded = false;
-window.loadData = async () => {
-  if (!state.userUID) return;
-  const loader = document.getElementById("loader");
-  if (loader) loader.style.display = "grid";
+const _cacheKey = (uid) => "nexo_cache_" + uid;
+const _dirtyKey = (uid) => "nexo_dirty_" + uid;
+
+function _applySnapshot(d) {
+  const c = sanitizeStatePayload(d);
+  state.phones = c.phones;
+  state.acc = c.acc;
+  state.hist = c.hist;
+  state.movs = c.movs;
+  state.receivables = c.receivables || [];
+  state.wallet = { ...state.wallet, ...c.wallet };
+  state.settings = { ...state.settings, ...c.settings };
+}
+
+function _buildCleanPayload() {
+  return sanitizeStatePayload({
+    phones: state.phones, acc: state.acc, hist: state.hist, movs: state.movs,
+    wallet: state.wallet, settings: state.settings, updatedAt: Date.now()
+  });
+}
+
+function _updateOfflineBadge() {
+  let badge = document.getElementById("offlineSyncBadge");
+  if (!badge) {
+    badge = document.createElement("div");
+    badge.id = "offlineSyncBadge";
+    badge.style.cssText = "position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:9999;padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;backdrop-filter:blur(8px);pointer-events:none;";
+    document.body.appendChild(badge);
+  }
+  const uid = state.userUID || localStorage.getItem("nexo_last_uid");
+  const isDirty = uid && localStorage.getItem(_dirtyKey(uid)) === "1";
+  if (!navigator.onLine) {
+    badge.style.display = "block";
+    badge.style.background = "rgba(245,158,11,.22)";
+    badge.style.border = "1px solid rgba(245,158,11,.45)";
+    badge.style.color = "#fbbf24";
+    badge.textContent = isDirty ? "Sin conexión · Cambios guardados en dispositivo" : "Modo sin conexión (Offline)";
+  } else if (isDirty) {
+    badge.style.display = "block";
+    badge.style.background = "rgba(59,130,246,.22)";
+    badge.style.border = "1px solid rgba(59,130,246,.45)";
+    badge.style.color = "#60a5fa";
+    badge.textContent = "Sincronizando cambios pendientes...";
+  } else {
+    badge.style.display = "none";
+  }
+}
+
+window.syncOfflineQueue = async () => {
+  const uid = state.userUID || localStorage.getItem("nexo_last_uid");
+  if (!uid || !navigator.onLine) { _updateOfflineBadge(); return false; }
+  if (localStorage.getItem(_dirtyKey(uid)) !== "1") { _updateOfflineBadge(); return true; }
+  const raw = localStorage.getItem(_cacheKey(uid));
+  if (!raw) return false;
   try {
-    const snap = await getDoc(doc(db, "business_data", state.userUID));
-    if (snap.exists()) {
+    await Promise.race([
+      setDoc(doc(db, "business_data", uid), JSON.parse(raw)),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 8000))
+    ]);
+    localStorage.removeItem(_dirtyKey(uid)); runDailyCloudBackup(db, doc, setDoc, cleanData);
+    _updateOfflineBadge();
+    if (typeof showToast === "function") showToast("Cambios offline sincronizados en la nube");
+    return true;
+  } catch (e) {
+    _updateOfflineBadge();
+    return false;
+  }
+};
+
+window.loadData = async () => {
+  const uid = state.userUID || localStorage.getItem("nexo_last_uid");
+  if (!uid) return;
+  localStorage.setItem("nexo_last_uid", uid);
+  const loader = document.getElementById("loader");
+  const cachedRaw = localStorage.getItem(_cacheKey(uid));
+  const isDirty = localStorage.getItem(_dirtyKey(uid)) === "1";
+
+  if (cachedRaw) {
+    try { _applySnapshot(JSON.parse(cachedRaw)); } catch (_) {}
+    dataLoaded = true;
+    if (typeof hooks?.render === "function") hooks.render();
+  } else if (loader) loader.style.display = "grid";
+
+  if (!navigator.onLine) {
+    if (loader) loader.style.display = "none";
+    _updateOfflineBadge();
+    return;
+  }
+
+  if (isDirty) {
+    if (loader) loader.style.display = "none";
+    _updateOfflineBadge();
+    await window.syncOfflineQueue();
+    return;
+  }
+
+  try {
+    const snap = await Promise.race([
+      getDoc(doc(db, "business_data", uid)),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 8000))
+    ]);
+    if (snap.exists() && localStorage.getItem(_dirtyKey(uid)) !== "1") {
       const d = snap.data();
-      if (Array.isArray(d.phones)) state.phones = d.phones;
-      if (Array.isArray(d.acc)) state.acc = d.acc;
-      if (Array.isArray(d.hist)) state.hist = d.hist;
-      if (Array.isArray(d.movs)) state.movs = d.movs;
-      if (d.wallet && typeof d.wallet === "object") state.wallet = { ...state.wallet, ...d.wallet };
-      if (d.settings && typeof d.settings === "object") state.settings = { ...state.settings, ...d.settings };
+      _applySnapshot(d);
+      localStorage.setItem(_cacheKey(uid), JSON.stringify(d));
     }
     dataLoaded = true;
-    if (typeof hooks.render === "function") hooks.render();
-  } catch (e) {
-    console.error("Error cargando datos:", e);
-  }
+    if (typeof hooks?.render === "function") hooks.render();
+  } catch (e) {}
   if (loader) loader.style.display = "none";
+  _updateOfflineBadge();
 };
 
 window.saveData = async () => {
-        if (!state.userUID) return;
-        $("#loader").style.display = "grid";
-        try {
-          const cleanData = JSON.parse(
-            JSON.stringify({ phones: state.phones, acc: state.acc, hist: state.hist, movs: state.movs, wallet: state.wallet, settings: state.settings }),
-          );
-          if (state.userUID) {
-            await setDoc(doc(db, "business_data", state.userUID), cleanData);
-            render();
-          }
-        } catch (e) {
-          console.error(e);
-        }
-        $("#loader").style.display = "none";
-      };
+  const uid = state.userUID || localStorage.getItem("nexo_last_uid");
+  if (!uid) return;
+  const cleanData = _buildCleanPayload();
+  localStorage.setItem(_cacheKey(uid), JSON.stringify(cleanData));
+  localStorage.setItem(_dirtyKey(uid), "1");
+  if (typeof render === "function") render();
+  else if (typeof hooks?.render === "function") hooks.render();
+  _updateOfflineBadge();
 
+  if (!navigator.onLine) {
+    return;
+  }
+
+  try {
+    await Promise.race([
+      setDoc(doc(db, "business_data", uid), cleanData),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 8000))
+    ]);
+    localStorage.removeItem(_dirtyKey(uid));
+  } catch (e) {}
+  _updateOfflineBadge();
+};
+
+window.addEventListener("offline", () => { _updateOfflineBadge(); });
+window.addEventListener("online", () => { (() => { _updateOfflineBadge(); window.syncOfflineQueue(); })(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && navigator.onLine) window.syncOfflineQueue();
+});
 
 
 export {

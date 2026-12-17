@@ -129,6 +129,7 @@ export async function processTradeInTransaction({ soldItem, fd, netPaidUsd, paym
   };
 
   state.phones.push(receivedPhone);
+  window.NexoLedger?.recordMove({ type: "ingreso", eventType: "trade_in", cat: "Permuta / Trade-In", module: "trade-in", desc: `Permuta recibida: ${receivedPhone.model} (por ${soldItem.model || soldItem.name})`, amt: tiValue, nativeAmt: tiValue, usdEquiv: tiValue, acc: "inventario", itemId: tiId, itemType: "phone", imei: receivedPhone.imei || "" });
 
   return {
     tradeInId: tiId,

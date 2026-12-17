@@ -148,20 +148,10 @@ export function addRepairEntry(phoneId, { desc, costUsd = 0, payAccount = "usd",
     }
 
     state.movs = Array.isArray(state.movs) ? state.movs : [];
-    state.movs.push({
-      id: uid(),
-      type: "gasto",
-      cat: "Taller / Reparación",
-      desc: `Taller ${phone.model}: ${entry.desc}`,
-      amt,
-      amount: amt,
-      acc: payAccount,
-      currency: payAccount,
-      itemId: phone.id,
-      itemType: "phone",
-      repairId: entry.id,
-      prevStatus,
-      date: new Date().toISOString(),
+    window.NexoLedger.recordMove({
+      type: "gasto", eventType: "taller", cat: "Taller / Reparación", module: "repair",
+      desc: `Taller ${phone.model}: ${entry.desc}`, amt, acc: payAccount,
+      itemId: phone.id, itemType: "phone", imei: phone.imei || "", repairId: entry.id, prevStatus
     });
   }
 
